@@ -48,7 +48,7 @@ export const FAQsPage: React.FC = () => {
   const [viewingFaq, setViewingFaq] = useState<FAQ | null>(null);
   const [question, setQuestion] = useState('');
   const [answerMd, setAnswerMd] = useState('');
-  const [audience, setAudience] = useState<FAQ['audience']>('General');
+  const [audience, setAudience] = useState<FAQ['audience']>('Intended Parents');
   const [faqStatus, setFaqStatus] = useState<FAQ['status']>('published');
   const [assignedPages, setAssignedPages] = useState<string[]>([]);
 
@@ -106,7 +106,7 @@ export const FAQsPage: React.FC = () => {
     setEditingFaq(null);
     setQuestion('');
     setAnswerMd('');
-    setAudience('General');
+    setAudience('Intended Parents');
     setFaqStatus('published');
     setAssignedPages([]);
     setDrawerOpen(true);
@@ -473,7 +473,6 @@ export const FAQsPage: React.FC = () => {
               value={audience}
               onChange={(e) => setAudience(e.target.value as any)}
               options={[
-                { value: 'General', label: 'General' },
                 { value: 'Intended Parents', label: 'Intended Parents' },
                 { value: 'Surrogates', label: 'Surrogates' },
                 { value: 'Donors', label: 'Donors' },

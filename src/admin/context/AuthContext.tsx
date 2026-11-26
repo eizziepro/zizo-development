@@ -100,6 +100,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const failedAttemptsRef = useRef<{ count: number; lockUntil: number }>({ count: 0, lockUntil: 0 });
 
   const signOut = useCallback(async () => {
+    try {
+      await fetch('/api/admin/auth/logout', { method: 'POST' });
+    } catch {}
     if (isSupabaseConfigured) {
       await supabase.auth.signOut().catch(() => {});
     }
@@ -114,13 +117,32 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   useEffect(() => {
     async function initAuth() {
       try {
-        const storedLocal = localStorage.getItem('zizo_local_staff');
-        if (storedLocal) {
-          const parsed = JSON.parse(storedLocal);
-          setUser(parsed);
-          setLoading(false);
-          return;
-        }
+        // First check server session cookie (for SQLite backend)
+        try {
+          const meRes = await fetch('/api/admin/auth/me');
+          if (meRes.ok) {
+            const data = await meRes.json();
+            if (data.staff) {
+              const localMeta = LOCAL_STAFF_USERS[data.staff.email.toLowerCase()] || {};
+              const profile: StaffProfile = {
+                id: data.staff.id,
+                user_id: data.staff.id,
+                email: data.staff.email,
+                full_name: data.staff.full_name,
+                role: data.staff.role,
+                active: true,
+                display_name: data.staff.full_name?.split(' ')[0] || 'Staff',
+                created_at: new Date().toISOString(),
+                totp_enabled: false,
+                ...localMeta,
+              };
+              localStorage.setItem('zizo_local_staff', JSON.stringify(profile));
+              setUser(profile);
+              setLoading(false);
+              return;
+            }
+          }
+        } catch {}
 
         if (isSupabaseConfigured) {
           const { data: { session } } = await supabase.auth.getSession();
@@ -137,6 +159,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
                 ...staffData,
                 email: session.user.email || staffData.email,
               });
+              setLoading(false);
+              return;
             }
           }
         }
@@ -158,6 +182,47 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
 
     const trimmedEmail = email.trim().toLowerCase();
+
+    // 1. Authenticate with Express backend (issues zizo_staff_session cookie for database saves)
+    try {
+      const res = await fetch('/api/admin/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: trimmedEmail, password }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data.ok && data.staff) {
+          failedAttemptsRef.current.count = 0;
+          const localMeta = LOCAL_STAFF_USERS[trimmedEmail] || {};
+          const profile: StaffProfile = {
+            id: data.staff.id,
+            user_id: data.staff.id,
+            email: data.staff.email,
+            full_name: data.staff.full_name,
+            role: data.staff.role,
+            active: true,
+            display_name: data.staff.full_name?.split(' ')[0] || 'Staff',
+            created_at: new Date().toISOString(),
+            totp_enabled: false,
+            ...localMeta,
+          };
+          localStorage.setItem('zizo_local_staff', JSON.stringify(profile));
+          setUser(profile);
+          setNeedsMfa(false);
+          return {};
+        }
+      } else if (!isSupabaseConfigured) {
+        const errJson = await res.json().catch(() => ({}));
+        failedAttemptsRef.current.count += 1;
+        if (failedAttemptsRef.current.count >= 5) {
+          failedAttemptsRef.current.lockUntil = Date.now() + 15 * 60 * 1000;
+        }
+        return { error: errJson.error || 'Invalid credentials or staff account not found.' };
+      }
+    } catch (e) {
+      console.warn('[auth] Express backend login fetch failed', e);
+    }
 
     if (isSupabaseConfigured) {
       try {

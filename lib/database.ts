@@ -431,6 +431,18 @@ function seedIfEmpty(db: Database.Database): void {
       nowIso
     );
     insertStaff.run(
+      'staff-founder',
+      'staff-founder',
+      'zizosurrogacy@gmail.com',
+      hashPassword(ownerPass),
+      'owner',
+      'Chizaram Ata',
+      null,
+      0,
+      1,
+      nowIso
+    );
+    insertStaff.run(
       'staff-coord',
       'staff-coord',
       'coordinator@zizodonorandsurrogacy.com',
@@ -454,6 +466,17 @@ function seedIfEmpty(db: Database.Database): void {
       1,
       nowIso
     );
+  }
+
+  // Ensure zizosurrogacy@gmail.com exists in staff for admin access
+  const founderExists = db.prepare('SELECT id FROM staff WHERE email = ?').get('zizosurrogacy@gmail.com');
+  if (!founderExists) {
+    const ownerStaff = db.prepare('SELECT password_hash FROM staff WHERE email = ?').get('owner@zizodonorandsurrogacy.com') as any;
+    const defaultHash = ownerStaff?.password_hash || hashPassword(crypto.randomBytes(16).toString('hex'));
+    db.prepare(
+      `INSERT OR IGNORE INTO staff (id, user_id, email, password_hash, role, full_name, totp_secret, totp_enabled, active, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run('staff-founder', 'staff-founder', 'zizosurrogacy@gmail.com', defaultHash, 'owner', 'Chizaram Ata', null, 0, 1, nowIso);
   }
 
   // 3. Consultation Types (Zero dummy consultation types seeded; entered via Staff Admin or Supabase)
