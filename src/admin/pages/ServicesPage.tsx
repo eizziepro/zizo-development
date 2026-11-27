@@ -24,6 +24,7 @@ export const ServicesPage: React.FC = () => {
 
   const [services, setServices] = useState<ServiceItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
   const [editorOpen, setEditorOpen] = useState(false);
   const [editingService, setEditingService] = useState<ServiceItem | null>(null);
   const [viewingService, setViewingService] = useState<ServiceItem | null>(null);
@@ -125,12 +126,23 @@ export const ServicesPage: React.FC = () => {
     }
   };
 
-  const handleSave = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleSave = async (e?: React.FormEvent) => {
+    if (e && typeof e.preventDefault === 'function') e.preventDefault();
+    if (!title.trim()) {
+      toast('Validation Error', 'Service Title is required.', 'error');
+      setEditorTab('overview');
+      return;
+    }
+    if (!shortDesc.trim()) {
+      toast('Validation Error', 'Short Description is required.', 'error');
+      setEditorTab('overview');
+      return;
+    }
+
     const itemData = {
-      title,
-      slug: slug || title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''),
-      short_description: shortDesc,
+      title: title.trim(),
+      slug: slug.trim() || title.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''),
+      short_description: shortDesc.trim(),
       body_md: bodyMd,
       image_path: imagePath,
       image_alt: imageAlt.trim() || null,
@@ -148,6 +160,7 @@ export const ServicesPage: React.FC = () => {
       },
     };
 
+    setSaving(true);
     try {
       if (editingService) {
         const res = await fetch(`/api/admin/services/${editingService.id}`, {
@@ -178,6 +191,8 @@ export const ServicesPage: React.FC = () => {
       fetchServices();
     } catch {
       toast('Save Failed', 'Could not save service to database.', 'error');
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -465,10 +480,10 @@ export const ServicesPage: React.FC = () => {
         description="Configure overview, rich Markdown clinical content, pricing, and SEO."
         footer={
           <>
-            <Button variant="secondary" onClick={() => setEditorOpen(false)}>
+            <Button variant="secondary" onClick={() => setEditorOpen(false)} disabled={saving}>
               Cancel
             </Button>
-            <Button onClick={handleSave}>
+            <Button onClick={() => handleSave()} isLoading={saving} disabled={saving}>
               Save &amp; Publish Service
             </Button>
           </>

@@ -39,6 +39,7 @@ export const FAQsPage: React.FC = () => {
 
   const [faqs, setFaqs] = useState<FAQ[]>([]);
   const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
   const [activeTab, setActiveTab] = useState<'all' | 'services' | 'pages' | 'unassigned'>('all');
   const [selectedPageFilter, setSelectedPageFilter] = useState<string>('all');
 
@@ -122,17 +123,26 @@ export const FAQsPage: React.FC = () => {
     setDrawerOpen(true);
   };
 
-  const handleSave = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleSave = async (e?: React.FormEvent) => {
+    if (e && typeof e.preventDefault === 'function') e.preventDefault();
+    if (!question.trim()) {
+      toast('Validation Error', 'Question is required.', 'error');
+      return;
+    }
+    if (!answerMd.trim()) {
+      toast('Validation Error', 'Answer is required.', 'error');
+      return;
+    }
 
     const payload = {
-      question,
-      answer: answerMd,
+      question: question.trim(),
+      answer: answerMd.trim(),
       audience,
       show_on_home: 1,
       published: faqStatus === 'published' ? 1 : 0,
     };
 
+    setSaving(true);
     try {
       if (editingFaq) {
         const res = await fetch(`/api/admin/faqs/${editingFaq.id}`, {
@@ -163,6 +173,8 @@ export const FAQsPage: React.FC = () => {
       fetchFaqs();
     } catch {
       toast('Save Failed', 'Could not save FAQ to database.', 'error');
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -440,10 +452,10 @@ export const FAQsPage: React.FC = () => {
         description="Write question and answer in Markdown, and select pages to display on."
         footer={
           <>
-            <Button variant="secondary" onClick={() => setDrawerOpen(false)}>
+            <Button variant="secondary" onClick={() => setDrawerOpen(false)} disabled={saving}>
               Cancel
             </Button>
-            <Button onClick={handleSave}>
+            <Button onClick={() => handleSave()} isLoading={saving} disabled={saving}>
               Save FAQ &amp; Sync
             </Button>
           </>

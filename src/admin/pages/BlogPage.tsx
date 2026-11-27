@@ -40,6 +40,7 @@ export const BlogPage: React.FC = () => {
 
   const [posts, setPosts] = useState<BlogPost[]>([]);
   const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
   const [activeTab, setActiveTab] = useState<'all' | 'published' | 'scheduled' | 'drafts' | 'archived'>('all');
   const [editorOpen, setEditorOpen] = useState(false);
   const [editingPost, setEditingPost] = useState<BlogPost | null>(null);
@@ -136,12 +137,21 @@ export const BlogPage: React.FC = () => {
     setEditorOpen(true);
   };
 
-  const handleSave = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleSave = async (e?: React.FormEvent) => {
+    if (e && typeof e.preventDefault === 'function') e.preventDefault();
+    if (!title.trim()) {
+      toast('Validation Error', 'Article Title is required.', 'error');
+      return;
+    }
+    if (!excerpt.trim()) {
+      toast('Validation Error', 'Article Excerpt is required.', 'error');
+      return;
+    }
+
     const payload = {
-      title,
-      slug: slug || title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''),
-      excerpt,
+      title: title.trim(),
+      slug: slug.trim() || title.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''),
+      excerpt: excerpt.trim(),
       body_md: bodyMd,
       featured_image_url: featuredImage,
       featured_image_alt: imageAlt.trim() || null,
@@ -151,6 +161,7 @@ export const BlogPage: React.FC = () => {
       meta_description: seoDescription.trim() || null,
     };
 
+    setSaving(true);
     try {
       if (editingPost) {
         const res = await fetch(`/api/admin/posts/${editingPost.id}`, {
@@ -181,6 +192,8 @@ export const BlogPage: React.FC = () => {
       fetchPosts();
     } catch {
       toast('Save Failed', 'Could not save post to database.', 'error');
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -359,10 +372,10 @@ export const BlogPage: React.FC = () => {
         description="Rich markdown writing with SEO fields and automatic sitemap synchronization."
         footer={
           <>
-            <Button variant="secondary" onClick={() => setEditorOpen(false)}>
+            <Button variant="secondary" onClick={() => setEditorOpen(false)} disabled={saving}>
               Cancel
             </Button>
-            <Button onClick={handleSave}>
+            <Button onClick={() => handleSave()} isLoading={saving} disabled={saving}>
               Save &amp; Publish Post
             </Button>
           </>

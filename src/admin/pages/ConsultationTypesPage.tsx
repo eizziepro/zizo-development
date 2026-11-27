@@ -20,6 +20,7 @@ export const ConsultationTypesPage: React.FC = () => {
 
   const [types, setTypes] = useState<ConsultationType[]>([]);
   const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [editingType, setEditingType] = useState<ConsultationType | null>(null);
   const [expandedChannels, setExpandedChannels] = useState<Record<string, boolean>>({});
@@ -115,20 +116,34 @@ export const ConsultationTypesPage: React.FC = () => {
     }
   };
 
-  const handleSave = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleSave = async (e?: React.FormEvent) => {
+    if (e && typeof e.preventDefault === 'function') e.preventDefault();
+    if (!name.trim()) {
+      toast('Validation Error', 'Consultation Name is required.', 'error');
+      return;
+    }
+    if (!intro.trim()) {
+      toast('Validation Error', 'Introduction & Scope is required.', 'error');
+      return;
+    }
+    if (channels.length === 0) {
+      toast('Validation Error', 'Please select at least one communication channel.', 'error');
+      return;
+    }
+
     const payload = {
-      name,
-      slug: slug || name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''),
-      duration_min: Number(duration),
-      buffer_min: Number(buffer),
+      name: name.trim(),
+      slug: slug.trim() || name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''),
+      duration_min: Number(duration) || 30,
+      buffer_min: Number(buffer) || 0,
       channels,
-      price_minor: Number(priceMinor) * 100,
+      price_minor: (Number(priceMinor) || 0) * 100,
       currency,
-      intro,
+      intro: intro.trim(),
       active,
     };
 
+    setSaving(true);
     try {
       if (editingType) {
         const res = await fetch(`/api/admin/consultation-types/${editingType.id}`, {
@@ -159,6 +174,8 @@ export const ConsultationTypesPage: React.FC = () => {
       fetchTypes();
     } catch {
       toast('Save Failed', 'Could not save consultation type to database.', 'error');
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -325,10 +342,10 @@ export const ConsultationTypesPage: React.FC = () => {
         description="Configure duration, channels, buffers, and fee details."
         footer={
           <>
-            <Button variant="secondary" onClick={() => setDrawerOpen(false)}>
+            <Button variant="secondary" onClick={() => setDrawerOpen(false)} disabled={saving}>
               Cancel
             </Button>
-            <Button onClick={handleSave}>
+            <Button onClick={() => handleSave()} isLoading={saving} disabled={saving}>
               {editingType ? 'Save Changes' : 'Create Type'}
             </Button>
           </>

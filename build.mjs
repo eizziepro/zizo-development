@@ -196,19 +196,22 @@ function loadBuildData() {
   };
 }
 
-export function buildStaticSite() {
+export function buildStaticSite(options = {}) {
+  const { buildAssets = false } = options;
   const data = loadBuildData();
   const { settings, services, consultationTypes, faqs, reviews, categories, posts } = data;
   const homeFaqs = faqs.filter((f) => f.show_on_home);
 
   // Copy static assets first
   // Compile Tailwind CSS first so fresh styles are always bundled
-  try {
-    execSync('npx @tailwindcss/cli -i src/styles/main.css -o public/assets/css/styles.css --minify', {
-      stdio: 'ignore',
-    });
-  } catch (err) {
-    console.warn('[build.mjs] Warning: Tailwind CSS compile warning:', err.message);
+  if (buildAssets) {
+    try {
+      execSync('npx @tailwindcss/cli -i src/styles/main.css -o public/assets/css/styles.css --minify', {
+        stdio: 'ignore',
+      });
+    } catch (err) {
+      console.warn('[build.mjs] Warning: Tailwind CSS compile warning:', err.message);
+    }
   }
 
   copyDir(PUBLIC_DIR, DIST);
@@ -339,10 +342,14 @@ export function buildStaticSite() {
   writeHtml('thank-you/index.html', renderThankYouPage({ settings, siteUrl: SITE_URL }));
   writeHtml('review/submit/index.html', renderVerifiedReviewPage({ settings, siteUrl: SITE_URL }));
   // Staff Portal Admin SPA (Built via Vite React 19)
-  try {
-    execSync('npx vite build', { stdio: 'inherit' });
-  } catch (err) {
-    console.warn('[build] Vite admin build fallback:', err);
+  if (buildAssets) {
+    try {
+      execSync('npx vite build', { stdio: 'inherit' });
+    } catch (err) {
+      console.warn('[build] Vite admin build fallback:', err);
+      writeHtml('admin/index.html', renderAdminPage({ settings, siteUrl: SITE_URL }));
+    }
+  } else if (!fs.existsSync(path.join(DIST, 'admin', 'index.html'))) {
     writeHtml('admin/index.html', renderAdminPage({ settings, siteUrl: SITE_URL }));
   }
   writeHtml('404.html', render404Page({ settings, siteUrl: SITE_URL }));
@@ -413,5 +420,5 @@ ${rssItems}
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
-  buildStaticSite();
+  buildStaticSite({ buildAssets: true });
 }

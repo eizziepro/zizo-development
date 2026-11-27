@@ -220,12 +220,16 @@ async function queueEmail(
   return { ok: status !== 'failed', status, id };
 }
 
+let rebuildTimer: NodeJS.Timeout | null = null;
 function rebuildPagesSafe(): void {
-  try {
-    buildStaticSite();
-  } catch (err) {
-    console.error('[server] Rebuild error:', err);
-  }
+  if (rebuildTimer) clearTimeout(rebuildTimer);
+  rebuildTimer = setTimeout(() => {
+    try {
+      buildStaticSite({ buildAssets: false });
+    } catch (err) {
+      console.error('[server] Rebuild error:', err);
+    }
+  }, 100);
 }
 
 function requireStaff(allowedRoles?: Array<StaffUser['role']>) {
