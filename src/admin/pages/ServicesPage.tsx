@@ -15,7 +15,7 @@ import { ImageUpload } from '../components/untitledui/ImageUpload';
 import { ConfirmModal } from '../components/common/ConfirmModal';
 import { useNotifications } from '../context/NotificationContext';
 import { useAuditLog } from '../hooks/useAuditLog';
-import { Plus, HelpCircle, Eye, LayersThree01 } from '@untitledui/icons';
+import { Plus, HelpCircle, Eye, LayersThree01, AlertCircle } from '@untitledui/icons';
 import type { ServiceItem } from '../types';
 
 export const ServicesPage: React.FC = () => {
@@ -62,9 +62,10 @@ export const ServicesPage: React.FC = () => {
   const [priceLabel, setPriceLabel] = useState('From');
   const [showPrice, setShowPrice] = useState(true);
   const [serviceStatus, setServiceStatus] = useState<'draft' | 'published' | 'archived'>('published');
-  const [featured, setFeatured] = useState(false);
+  const [featured, setFeatured] = useState(true);
   const [metaTitle, setMetaTitle] = useState('');
   const [metaDesc, setMetaDesc] = useState('');
+  const [errors, setErrors] = useState<Record<string, string>>({});
 
   // Delete modal
   const [serviceToDelete, setServiceToDelete] = useState<ServiceItem | null>(null);
@@ -83,9 +84,10 @@ export const ServicesPage: React.FC = () => {
     setPriceLabel('From');
     setShowPrice(true);
     setServiceStatus('published');
-    setFeatured(false);
+    setFeatured(true);
     setMetaTitle('');
     setMetaDesc('');
+    setErrors({});
     setEditorTab('overview');
     setEditorOpen(true);
   };
@@ -107,6 +109,7 @@ export const ServicesPage: React.FC = () => {
     setFeatured(srv.featured);
     setMetaTitle(srv.seo?.meta_title || '');
     setMetaDesc(srv.seo?.meta_description || '');
+    setErrors({});
     setEditorTab('overview');
     setEditorOpen(true);
   };
@@ -128,20 +131,40 @@ export const ServicesPage: React.FC = () => {
 
   const handleSave = async (e?: React.FormEvent) => {
     if (e && typeof e.preventDefault === 'function') e.preventDefault();
+
+    const newErrors: Record<string, string> = {};
     if (!title.trim()) {
-      toast('Validation Error', 'Service Title is required.', 'error');
-      setEditorTab('overview');
-      return;
+      newErrors.title = 'Service title is required before saving.';
+    }
+    const computedSlug = slug.trim() || title.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+    if (!computedSlug) {
+      newErrors.slug = 'URL slug is required.';
     }
     if (!shortDesc.trim()) {
-      toast('Validation Error', 'Short Description is required.', 'error');
+      newErrors.shortDesc = 'Please enter a short description for website cards.';
+    }
+
+    if (Object.keys(newErrors).length > 0) {
+      setErrors(newErrors);
       setEditorTab('overview');
+      toast('Required Information Missing', 'Please fill in the highlighted boxes before saving.', 'error');
+      setTimeout(() => {
+        if (newErrors.title) {
+          document.getElementById('service-title')?.focus();
+        } else if (newErrors.shortDesc) {
+          document.getElementById('service-short-desc')?.focus();
+        } else if (newErrors.slug) {
+          document.getElementById('service-slug')?.focus();
+        }
+      }, 50);
       return;
     }
 
+    setErrors({});
+
     const itemData = {
       title: title.trim(),
-      slug: slug.trim() || title.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''),
+      slug: computedSlug,
       short_description: shortDesc.trim(),
       body_md: bodyMd,
       image_path: imagePath,
@@ -490,6 +513,17 @@ export const ServicesPage: React.FC = () => {
         }
       >
         <div className="space-y-6">
+          {/* Missing Required Fields Alert Banner */}
+          {Object.keys(errors).length > 0 && (
+            <div className="p-3.5 bg-red-50 border border-red-200 rounded-[8px] flex items-start gap-2.5 text-xs text-red-700 animate-fadeIn">
+              <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+              <div className="space-y-0.5">
+                <span className="font-semibold block text-red-800">Please fill in the required boxes</span>
+                <span>The boxes highlighted in red below must be completed before you can save or publish this service.</span>
+              </div>
+            </div>
+          )}
+
           {/* Editor sub-tabs */}
           <div className="border-b border-[#E1E0DD] flex gap-3 text-xs font-semibold uppercase tracking-wider">
             {(['overview', 'content', 'pricing', 'seo', 'faqs'] as const).map((tab) => (
@@ -512,31 +546,45 @@ export const ServicesPage: React.FC = () => {
           {editorTab === 'overview' && (
             <div className="space-y-4">
               <Input
+                id="service-title"
                 label="Service Title"
                 required
                 value={title}
+                error={errors.title}
                 onChange={(e) => {
                   setTitle(e.target.value);
+                  if (errors.title) setErrors((prev) => { const copy = { ...prev }; delete copy.title; return copy; });
                   if (!editingService) {
                     setSlug(e.target.value.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''));
+                    if (errors.slug) setErrors((prev) => { const copy = { ...prev }; delete copy.slug; return copy; });
                   }
                 }}
                 placeholder="e.g. IVF Consultation and Clinic Coordination"
               />
 
               <Input
+                id="service-slug"
                 label="URL Slug"
                 required
                 value={slug}
-                onChange={(e) => setSlug(e.target.value)}
+                error={errors.slug}
+                onChange={(e) => {
+                  setSlug(e.target.value);
+                  if (errors.slug) setErrors((prev) => { const copy = { ...prev }; delete copy.slug; return copy; });
+                }}
               />
 
               <Textarea
+                id="service-short-desc"
                 label="Short Description (8-10 words)"
                 required
                 rows={2}
                 value={shortDesc}
-                onChange={(e) => setShortDesc(e.target.value)}
+                error={errors.shortDesc}
+                onChange={(e) => {
+                  setShortDesc(e.target.value);
+                  if (errors.shortDesc) setErrors((prev) => { const copy = { ...prev }; delete copy.shortDesc; return copy; });
+                }}
                 placeholder="Accredited fertility clinic scheduling and medical protocol coordination."
               />
 

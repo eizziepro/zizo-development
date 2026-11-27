@@ -11,7 +11,7 @@ import { RowActionsMenu } from '../components/common/RowActionsMenu';
 import { ConfirmModal } from '../components/common/ConfirmModal';
 import { useNotifications } from '../context/NotificationContext';
 import { useAuditLog } from '../hooks/useAuditLog';
-import { Plus } from '@untitledui/icons';
+import { Plus, AlertCircle } from '@untitledui/icons';
 import type { ConsultationType } from '../types';
 
 export const ConsultationTypesPage: React.FC = () => {
@@ -35,6 +35,7 @@ export const ConsultationTypesPage: React.FC = () => {
   const [currency, setCurrency] = useState('NGN');
   const [intro, setIntro] = useState('');
   const [active, setActive] = useState(true);
+  const [errors, setErrors] = useState<Record<string, string>>({});
 
   // Delete modal state
   const [typeToDelete, setTypeToDelete] = useState<ConsultationType | null>(null);
@@ -84,6 +85,7 @@ export const ConsultationTypesPage: React.FC = () => {
     setCurrency('NGN');
     setIntro('');
     setActive(true);
+    setErrors({});
     setDrawerOpen(true);
   };
 
@@ -98,6 +100,7 @@ export const ConsultationTypesPage: React.FC = () => {
     setCurrency(item.currency);
     setIntro(item.intro);
     setActive(item.active);
+    setErrors({});
     setDrawerOpen(true);
   };
 
@@ -118,22 +121,42 @@ export const ConsultationTypesPage: React.FC = () => {
 
   const handleSave = async (e?: React.FormEvent) => {
     if (e && typeof e.preventDefault === 'function') e.preventDefault();
+
+    const newErrors: Record<string, string> = {};
     if (!name.trim()) {
-      toast('Validation Error', 'Consultation Name is required.', 'error');
-      return;
+      newErrors.name = 'Consultation name is required before saving.';
+    }
+    const computedSlug = slug.trim() || name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+    if (!computedSlug) {
+      newErrors.slug = 'URL slug is required.';
     }
     if (!intro.trim()) {
-      toast('Validation Error', 'Introduction & Scope is required.', 'error');
-      return;
+      newErrors.intro = 'Please describe the consultation scope and what is covered.';
     }
     if (channels.length === 0) {
-      toast('Validation Error', 'Please select at least one communication channel.', 'error');
+      newErrors.channels = 'Please select at least one communication channel.';
+    }
+
+    if (Object.keys(newErrors).length > 0) {
+      setErrors(newErrors);
+      toast('Required Information Missing', 'Please fill in the highlighted boxes before saving.', 'error');
+      setTimeout(() => {
+        if (newErrors.name) {
+          document.getElementById('consultation-name')?.focus();
+        } else if (newErrors.intro) {
+          document.getElementById('consultation-intro')?.focus();
+        } else if (newErrors.slug) {
+          document.getElementById('consultation-slug')?.focus();
+        }
+      }, 50);
       return;
     }
 
+    setErrors({});
+
     const payload = {
       name: name.trim(),
-      slug: slug.trim() || name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''),
+      slug: computedSlug,
       duration_min: Number(duration) || 30,
       buffer_min: Number(buffer) || 0,
       channels,
@@ -352,32 +375,56 @@ export const ConsultationTypesPage: React.FC = () => {
         }
       >
         <form onSubmit={handleSave} className="space-y-4">
+          {Object.keys(errors).length > 0 && (
+            <div className="p-3.5 bg-red-50 border border-red-200 rounded-[8px] flex items-start gap-2.5 text-xs text-red-700 animate-fadeIn">
+              <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+              <div className="space-y-0.5">
+                <span className="font-semibold block text-red-800">Please fill in the required boxes</span>
+                <span>The boxes highlighted in red below must be completed before you can save this consultation type.</span>
+              </div>
+            </div>
+          )}
+
           <Input
+            id="consultation-name"
             label="Consultation Name"
             required
             value={name}
+            error={errors.name}
             onChange={(e) => {
               setName(e.target.value);
+              if (errors.name) setErrors((prev) => { const c = { ...prev }; delete c.name; return c; });
               if (!editingType) {
-                setSlug(e.target.value.toLowerCase().replace(/\s+/g, '-'));
+                setSlug(e.target.value.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''));
+                if (errors.slug) setErrors((prev) => { const c = { ...prev }; delete c.slug; return c; });
               }
             }}
             placeholder="e.g. Intended Parent Consultation"
           />
 
           <Input
+            id="consultation-slug"
             label="URL Slug"
             required
             value={slug}
-            onChange={(e) => setSlug(e.target.value)}
+            error={errors.slug}
+            onChange={(e) => {
+              setSlug(e.target.value);
+              if (errors.slug) setErrors((prev) => { const c = { ...prev }; delete c.slug; return c; });
+            }}
           />
 
           <Textarea
+            id="consultation-intro"
             label="Introduction &amp; Scope"
             required
             rows={3}
             value={intro}
-            onChange={(e) => setIntro(e.target.value)}
+            error={errors.intro}
+            onChange={(e) => {
+              setIntro(e.target.value);
+              if (errors.intro) setErrors((prev) => { const c = { ...prev }; delete c.intro; return c; });
+            }}
             placeholder="What will be discussed during this appointment..."
           />
 
@@ -402,6 +449,9 @@ export const ConsultationTypesPage: React.FC = () => {
 
           <div className="space-y-2">
             <label className="block text-sm font-medium text-[#17191A]">Available Channels</label>
+            {errors.channels && (
+              <p className="text-xs text-red-600 font-medium" role="alert">{errors.channels}</p>
+            )}
             <div className="space-y-2">
               {['Google Meet', 'Phone call', 'WhatsApp call'].map((ch) => (
                 <label key={ch} className="flex items-center gap-2.5 text-xs text-[#17191A] cursor-pointer">
@@ -409,6 +459,7 @@ export const ConsultationTypesPage: React.FC = () => {
                     type="checkbox"
                     checked={channels.includes(ch)}
                     onChange={(e) => {
+                      if (errors.channels) setErrors((prev) => { const c = { ...prev }; delete c.channels; return c; });
                       if (e.target.checked) setChannels((prev) => [...prev, ch]);
                       else setChannels((prev) => prev.filter((c) => c !== ch));
                     }}
