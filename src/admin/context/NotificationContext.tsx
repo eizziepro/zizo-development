@@ -53,39 +53,41 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
         aria-live="polite"
       >
         {toasts.map((t) => {
-          const variantConfig = {
+          const badgeConfig = {
             success: {
-              cardClass: 'border-emerald-600 bg-emerald-950 text-white shadow-2xl shadow-emerald-950/40',
-              icon: <CheckCircle className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />,
+              badgeClass: 'bg-emerald-400/25 text-emerald-100',
+              icon: <CheckCircle className="w-4 h-4 text-emerald-200" />,
             },
             error: {
-              cardClass: 'border-rose-600 bg-rose-950 text-white shadow-2xl shadow-rose-950/40',
-              icon: <AlertCircle className="w-5 h-5 text-rose-400 shrink-0 mt-0.5" />,
+              badgeClass: 'bg-rose-400/25 text-rose-100',
+              icon: <AlertCircle className="w-4 h-4 text-rose-200" />,
             },
             warning: {
-              cardClass: 'border-amber-600 bg-amber-950 text-white shadow-2xl shadow-amber-950/40',
-              icon: <AlertTriangle className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />,
+              badgeClass: 'bg-amber-400/25 text-amber-100',
+              icon: <AlertTriangle className="w-4 h-4 text-amber-200" />,
             },
             info: {
-              cardClass: 'border-[#17645F] bg-[#17191A] text-white shadow-2xl shadow-black/40',
-              icon: <InfoCircle className="w-5 h-5 text-[#4BB4AD] shrink-0 mt-0.5" />,
+              badgeClass: 'bg-white/20 text-[#FAF9F6]',
+              icon: <InfoCircle className="w-4 h-4 text-[#FAF9F6]" />,
             },
           }[t.variant] || {
-            cardClass: 'border-[#17645F] bg-[#17191A] text-white shadow-2xl',
-            icon: <InfoCircle className="w-5 h-5 text-[#4BB4AD] shrink-0 mt-0.5" />,
+            badgeClass: 'bg-white/20 text-[#FAF9F6]',
+            icon: <InfoCircle className="w-4 h-4 text-[#FAF9F6]" />,
           };
 
           return (
             <div
               key={t.id}
-              className={`pointer-events-auto rounded-[8px] border p-4 shadow-2xl backdrop-blur-md transition-all duration-300 flex items-start justify-between gap-3 animate-in fade-in slide-in-from-top-2 ${variantConfig.cardClass}`}
+              className="pointer-events-auto rounded-[10px] border border-[#155A56] bg-[#17645F] text-[#FAF9F6] p-4 shadow-2xl shadow-[#17645F]/40 backdrop-blur-md transition-all duration-300 flex items-start justify-between gap-3 animate-in fade-in slide-in-from-top-2"
               role="alert"
             >
               <div className="flex items-start gap-3">
-                {variantConfig.icon}
+                <div className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 mt-0.5 ${badgeConfig.badgeClass}`}>
+                  {badgeConfig.icon}
+                </div>
                 <div className="space-y-1">
-                  <p className="font-semibold text-sm leading-tight text-white">{t.title}</p>
-                  {t.description && <p className="text-xs text-white/80 leading-normal">{t.description}</p>}
+                  <p className="font-semibold text-sm leading-tight text-[#FAF9F6]">{t.title}</p>
+                  {t.description && <p className="text-xs text-[#FAF9F6]/85 leading-normal">{t.description}</p>}
                   {t.action && (
                     <button
                       type="button"
@@ -93,7 +95,7 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
                         t.action?.onClick();
                         removeToast(t.id);
                       }}
-                      className="text-xs font-semibold underline mt-1.5 inline-block hover:opacity-80 cursor-pointer"
+                      className="text-xs font-semibold underline mt-1.5 inline-block text-[#FAF9F6] hover:opacity-80 cursor-pointer"
                     >
                       {t.action.label}
                     </button>
@@ -103,7 +105,7 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
               <button
                 type="button"
                 onClick={() => removeToast(t.id)}
-                className="opacity-70 hover:opacity-100 text-xs shrink-0 p-1 cursor-pointer text-white/80"
+                className="opacity-70 hover:opacity-100 text-xs shrink-0 p-1 cursor-pointer text-[#FAF9F6]"
                 aria-label="Close notification"
               >
                 <XClose className="w-4 h-4" />

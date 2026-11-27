@@ -376,11 +376,13 @@ export const ConsultationTypesPage: React.FC = () => {
       >
         <form onSubmit={handleSave} className="space-y-4">
           {Object.keys(errors).length > 0 && (
-            <div className="p-3.5 bg-red-50 border border-red-200 rounded-[8px] flex items-start gap-2.5 text-xs text-red-700 animate-fadeIn">
-              <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+            <div className="p-3.5 bg-[#FAF9F6] border-2 border-[#17645F] rounded-[8px] flex items-start gap-3 text-xs text-[#17191A] animate-fadeIn">
+              <div className="w-6 h-6 rounded-full bg-[#17645F] text-[#FAF9F6] flex items-center justify-center shrink-0 mt-0.5">
+                <AlertCircle className="w-3.5 h-3.5 text-white" />
+              </div>
               <div className="space-y-0.5">
-                <span className="font-semibold block text-red-800">Please fill in the required boxes</span>
-                <span>The boxes highlighted in red below must be completed before you can save this consultation type.</span>
+                <span className="font-semibold block text-[#17645F]">Please fill in the required boxes</span>
+                <span className="text-[#5D5E5F]">The boxes highlighted in red below must be completed before you can save this consultation type.</span>
               </div>
             </div>
           )}
