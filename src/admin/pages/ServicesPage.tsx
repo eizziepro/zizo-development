@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import { useNavigate } from 'react-router-dom';
 import type { ColumnDef } from '@tanstack/react-table';
 import { PageHeader } from '../components/untitledui/PageHeader';
 import { DataTable } from '../components/common/DataTable';
@@ -21,8 +22,10 @@ import type { ServiceItem } from '../types';
 export const ServicesPage: React.FC = () => {
   const { toast } = useNotifications();
   const { logAction } = useAuditLog();
+  const navigate = useNavigate();
 
   const [services, setServices] = useState<ServiceItem[]>([]);
+  const [consultationTypes, setConsultationTypes] = useState<Array<{ id: string; name: string; duration_min: number }>>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [editorOpen, setEditorOpen] = useState(false);
@@ -32,10 +35,17 @@ export const ServicesPage: React.FC = () => {
 
   const fetchServices = useCallback(async () => {
     try {
-      const res = await fetch('/api/admin/services');
-      if (res.ok) {
-        const data = await res.json();
+      const [svcRes, ctRes] = await Promise.all([
+        fetch('/api/admin/services'),
+        fetch('/api/admin/consultation-types'),
+      ]);
+      if (svcRes.ok) {
+        const data = await svcRes.json();
         setServices(data.services || []);
+      }
+      if (ctRes.ok) {
+        const ctData = await ctRes.json();
+        setConsultationTypes(ctData.types || []);
       }
     } catch (err) {
       console.error('Failed to load services:', err);
@@ -617,10 +627,10 @@ export const ServicesPage: React.FC = () => {
                 onChange={(e) => setLinkedConsultationType(e.target.value)}
                 options={[
                   { value: '', label: 'None (Direct inquiry routing)' },
-                  { value: 'ct-1', label: 'Intended Parent Consultation (30 mins)' },
-                  { value: 'ct-2', label: 'Surrogate Information Call (20 mins)' },
-                  { value: 'ct-3', label: 'Egg Donor Information Call (20 mins)' },
-                  { value: 'ct-4', label: 'Cost and Program Planning (45 mins)' },
+                  ...consultationTypes.map((ct) => ({
+                    value: ct.id,
+                    label: `${ct.name} (${ct.duration_min} mins)`,
+                  })),
                 ]}
               />
 
@@ -724,7 +734,15 @@ export const ServicesPage: React.FC = () => {
                     These questions render automatically in an accordion on this service&apos;s detail page.
                   </p>
                 </div>
-                <Button size="sm" variant="secondary" iconLeading={<Plus className="w-3.5 h-3.5" />}>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  iconLeading={<Plus className="w-3.5 h-3.5" />}
+                  onClick={() => {
+                    setEditorOpen(false);
+                    navigate('/faqs');
+                  }}
+                >
                   Attach Existing FAQ
                 </Button>
               </div>

@@ -17,20 +17,16 @@ import { useAuditLog } from '../hooks/useAuditLog';
 import { Plus, HelpCircle, LayersThree01 } from '@untitledui/icons';
 import type { FAQ } from '../types';
 
-const AVAILABLE_PAGES = [
-  { type: 'service', ref: 'donor-and-surrogate-enquiry', label: 'Service: Donor and Surrogate Enquiry' },
-  { type: 'service', ref: 'ivf-consultation-and-coordination', label: 'Service: IVF Consultation & Coordination' },
-  { type: 'service', ref: 'surrogacy-coordination', label: 'Service: Surrogacy Coordination' },
-  { type: 'service', ref: 'donor-profiling-and-screening', label: 'Service: Donor Profiling & Screening' },
-  { type: 'page', ref: 'home', label: 'Page: Home' },
-  { type: 'page', ref: 'about', label: 'Page: About Zizo' },
-  { type: 'page', ref: 'how-it-works', label: 'Page: How It Works' },
-  { type: 'page', ref: 'packages', label: 'Page: Zizo Packages' },
-  { type: 'page', ref: 'international', label: 'Page: International Programs' },
-  { type: 'page', ref: 'become-a-surrogate', label: 'Page: Become a Surrogate' },
-  { type: 'page', ref: 'become-an-egg-donor', label: 'Page: Become an Egg Donor' },
-  { type: 'page', ref: 'contact', label: 'Page: Contact Us' },
-  { type: 'page', ref: 'faq', label: 'Page: Main FAQ Hub' },
+const STATIC_PAGES = [
+  { type: 'page' as const, ref: 'home', label: 'Page: Home' },
+  { type: 'page' as const, ref: 'about', label: 'Page: About Zizo' },
+  { type: 'page' as const, ref: 'how-it-works', label: 'Page: How It Works' },
+  { type: 'page' as const, ref: 'packages', label: 'Page: Zizo Packages' },
+  { type: 'page' as const, ref: 'international', label: 'Page: International Programs' },
+  { type: 'page' as const, ref: 'become-a-surrogate', label: 'Page: Become a Surrogate' },
+  { type: 'page' as const, ref: 'become-an-egg-donor', label: 'Page: Become an Egg Donor' },
+  { type: 'page' as const, ref: 'contact', label: 'Page: Contact Us' },
+  { type: 'page' as const, ref: 'faq', label: 'Page: Main FAQ Hub' },
 ];
 
 export const FAQsPage: React.FC = () => {
@@ -38,6 +34,7 @@ export const FAQsPage: React.FC = () => {
   const { logAction } = useAuditLog();
 
   const [faqs, setFaqs] = useState<FAQ[]>([]);
+  const [availablePages, setAvailablePages] = useState<Array<{ type: 'page' | 'service'; ref: string; label: string }>>(STATIC_PAGES);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [activeTab, setActiveTab] = useState<'all' | 'services' | 'pages' | 'unassigned'>('all');
@@ -59,19 +56,48 @@ export const FAQsPage: React.FC = () => {
 
   const fetchFaqs = useCallback(async () => {
     try {
-      const res = await fetch('/api/admin/faqs');
-      if (res.ok) {
-        const data = await res.json();
-        const mapped: FAQ[] = (data.faqs || []).map((f: any) => ({
-          id: f.id,
-          question: f.question,
-          answer_md: f.answer,
-          audience: f.audience,
-          status: f.published ? 'published' : 'draft',
-          assignments: [],
-          created_at: f.created_at || new Date().toISOString(),
-          updated_at: f.updated_at || new Date().toISOString().split('T')[0],
+      const [faqRes, svcRes] = await Promise.all([
+        fetch('/api/admin/faqs'),
+        fetch('/api/admin/services'),
+      ]);
+
+      let mergedPages: Array<{ type: 'page' | 'service'; ref: string; label: string }> = [...STATIC_PAGES];
+      if (svcRes.ok) {
+        const svcData = await svcRes.json();
+        const svcPages = (svcData.services || []).map((s: any) => ({
+          type: 'service' as const,
+          ref: `service:${s.slug}`,
+          label: `Service: ${s.title}`,
         }));
+        mergedPages = [...svcPages, ...STATIC_PAGES];
+        setAvailablePages(mergedPages);
+      }
+
+      if (faqRes.ok) {
+        const data = await faqRes.json();
+        const mapped: FAQ[] = (data.faqs || []).map((f: any) => {
+          const rawRefs: string[] = Array.isArray(f.assignments) ? f.assignments : [];
+          return {
+            id: f.id,
+            question: f.question,
+            answer_md: f.answer,
+            audience: f.audience,
+            status: f.published ? 'published' : 'draft',
+            assignments: rawRefs.map((ref: string, idx: number) => {
+              const found = mergedPages.find((p) => p.ref === ref || p.ref === `service:${ref}`);
+              const isSvc = ref.startsWith('service:') || found?.type === 'service';
+              return {
+                id: `${f.id}-${ref}`,
+                page_type: isSvc ? 'service' : 'page',
+                page_ref: found ? found.ref : ref,
+                page_title: found ? found.label : ref,
+                sort_order: idx,
+              };
+            }),
+            created_at: f.created_at || new Date().toISOString(),
+            updated_at: f.updated_at || new Date().toISOString().split('T')[0],
+          };
+        });
         setFaqs(mapped);
       }
     } catch (err) {
@@ -138,8 +164,9 @@ export const FAQsPage: React.FC = () => {
       question: question.trim(),
       answer: answerMd.trim(),
       audience,
-      show_on_home: 1,
+      show_on_home: assignedPages.includes('home') || assignedPages.length === 0 ? 1 : 0,
       published: faqStatus === 'published' ? 1 : 0,
+      assignments: assignedPages,
     };
 
     setSaving(true);
@@ -151,7 +178,7 @@ export const FAQsPage: React.FC = () => {
           body: JSON.stringify(payload),
         });
         if (!res.ok) throw new Error('Failed to update FAQ');
-        toast('FAQ Updated', 'Saved FAQ details to database.', 'success');
+        toast('FAQ Updated', 'Saved FAQ details and page assignments to database.', 'success');
       } else {
         const res = await fetch('/api/admin/faqs', {
           method: 'POST',
@@ -178,18 +205,32 @@ export const FAQsPage: React.FC = () => {
     }
   };
 
-  const handleDetachFromPage = (faqId: string, pageRef: string) => {
-    setFaqs((prev) =>
-      prev.map((f) => {
-        if (f.id !== faqId) return f;
-        return {
-          ...f,
-          assignments: (f.assignments || []).filter((a) => a.page_ref !== pageRef),
-        };
-      })
-    );
-    toast('Assignment Detached', `FAQ detached from page. The FAQ record was not deleted.`, 'info');
-    setDetachFaq(null);
+  const handleDetachFromPage = async (faqId: string, pageRef: string) => {
+    const target = faqs.find((f) => f.id === faqId);
+    const nextAssignments = (target?.assignments || [])
+      .map((a) => a.page_ref)
+      .filter((ref) => ref !== pageRef);
+    try {
+      const res = await fetch(`/api/admin/faqs/${faqId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+        body: JSON.stringify({ assignments: nextAssignments }),
+      });
+      if (!res.ok) throw new Error('Failed to detach FAQ');
+      setFaqs((prev) =>
+        prev.map((f) => {
+          if (f.id !== faqId) return f;
+          return {
+            ...f,
+            assignments: (f.assignments || []).filter((a) => a.page_ref !== pageRef),
+          };
+        })
+      );
+      toast('Assignment Detached', `FAQ detached from page. The FAQ record was not deleted.`, 'info');
+      setDetachFaq(null);
+    } catch {
+      toast('Detach Failed', 'Could not update FAQ page assignments in database.', 'error');
+    }
   };
 
   const handleDelete = async () => {
@@ -347,7 +388,7 @@ export const FAQsPage: React.FC = () => {
             className="rounded border border-[#E1E0DD] bg-white px-2.5 py-1 text-xs text-[#17191A] focus:outline-none focus:ring-1 focus:ring-[#17645F]"
           >
             <option value="all">All pages</option>
-            {AVAILABLE_PAGES.map((p) => (
+            {availablePages.map((p) => (
               <option key={p.ref} value={p.ref}>
                 {p.label}
               </option>
@@ -512,7 +553,7 @@ export const FAQsPage: React.FC = () => {
               Select which pages should render this FAQ in their accordion.
             </p>
             <div className="max-h-48 overflow-y-auto border border-[#E1E0DD] rounded-[8px] p-3 space-y-2 bg-white">
-              {AVAILABLE_PAGES.map((page) => (
+              {availablePages.map((page) => (
                 <label key={page.ref} className="flex items-center gap-2 text-xs text-[#17191A] cursor-pointer">
                   <input
                     type="checkbox"

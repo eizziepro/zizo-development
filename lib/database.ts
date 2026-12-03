@@ -9,6 +9,36 @@ const DB_PATH = path.join(DATA_DIR, 'zizo.db');
 
 let dbInstance: Database.Database | null = null;
 
+function ensureColumn(db: Database.Database, table: string, column: string, definition: string): void {
+  const cols = db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>;
+  if (!cols.some((c) => c.name === column)) {
+    db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+  }
+}
+
+function runMigrations(db: Database.Database): void {
+  ensureColumn(db, 'faqs', 'assignments', "TEXT NOT NULL DEFAULT '[]'");
+  const staffCols: Array<[string, string]> = [
+    ['display_name', 'TEXT'],
+    ['phone', 'TEXT'],
+    ['whatsapp', 'TEXT'],
+    ['job_title', 'TEXT'],
+    ['department', 'TEXT'],
+    ['bio', 'TEXT'],
+    ['location', "TEXT DEFAULT 'Lagos, Nigeria'"],
+    ['timezone', "TEXT DEFAULT 'Africa/Lagos'"],
+    ['language', "TEXT DEFAULT 'en'"],
+    ['avatar_path', 'TEXT'],
+    ['links', "TEXT NOT NULL DEFAULT '{}'"],
+    ['emergency_contact', "TEXT NOT NULL DEFAULT '{}'"],
+    ['notification_prefs', "TEXT NOT NULL DEFAULT '{\"booking\":true,\"inquiry\":true,\"application\":true,\"review\":false}'"],
+    ['permissions', "TEXT NOT NULL DEFAULT '[]'"],
+  ];
+  for (const [col, def] of staffCols) {
+    ensureColumn(db, 'staff', col, def);
+  }
+}
+
 export function getDb(): Database.Database {
   if (dbInstance) return dbInstance;
   fs.mkdirSync(DATA_DIR, { recursive: true });
@@ -16,6 +46,7 @@ export function getDb(): Database.Database {
   db.pragma('journal_mode = WAL');
   db.pragma('foreign_keys = ON');
   initSchema(db);
+  runMigrations(db);
   seedIfEmpty(db);
   dbInstance = db;
   return db;

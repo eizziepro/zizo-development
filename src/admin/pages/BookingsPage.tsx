@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import type { ColumnDef } from '@tanstack/react-table';
 import { PageHeader } from '../components/untitledui/PageHeader';
 import { DataTable } from '../components/common/DataTable';
@@ -15,364 +15,20 @@ import { Textarea } from '../components/untitledui/Textarea';
 import { Select } from '../components/untitledui/Select';
 import { useNotifications } from '../context/NotificationContext';
 import { usePermissions } from '../hooks/usePermissions';
-import { Plus, Calendar, List, Link01, Check, Edit01, RefreshCw01 } from '@untitledui/icons';
+import { adminFetch } from '../lib/api';
+import { Plus, Calendar, List, Link01, Check, Edit01 } from '@untitledui/icons';
 import type { Booking, BookingStatus } from '../types';
-
-const STORAGE_KEY = 'zizo_admin_bookings_v2';
-
-const CONSULTATION_TYPES = [
-  { id: 'ct-1', name: 'Intended Parent Consultation', duration_min: 30 },
-  { id: 'ct-2', name: 'Surrogate Information Call', duration_min: 20 },
-  { id: 'ct-3', name: 'Egg Donor Information Call', duration_min: 20 },
-  { id: 'ct-4', name: 'Cost and Program Planning', duration_min: 45 },
-];
-
-const STAFF_MEMBERS = [
-  { id: '1', full_name: 'Chizaram Ata' },
-  { id: '2', full_name: 'Amara Okafor' },
-  { id: '3', full_name: 'Babatunde Adeyemi' },
-];
-
-function computeSlot(daysOffset: number, hours: number, minutes: number, durationMin: number) {
-  const d = new Date();
-  d.setDate(d.getDate() + daysOffset);
-  d.setHours(hours, minutes, 0, 0);
-  const end = new Date(d.getTime() + durationMin * 60000);
-  return {
-    start_at: d.toISOString(),
-    end_at: end.toISOString(),
-  };
-}
-
-export const generateDummyBookings = (): Booking[] => [
-  // --- 7 Upcoming Consultations ---
-  {
-    id: 'bk-1',
-    consultation_type_id: 'ct-1',
-    consultation_type: { name: 'Intended Parent Consultation', duration_min: 30, price_minor: 0, currency: 'NGN' },
-    staff_id: '1',
-    assigned_staff: { full_name: 'Chizaram Ata' },
-    ...computeSlot(1, 10, 0, 30),
-    status: 'confirmed',
-    name: 'Ade & Folake M.',
-    email: 'adefolake.m@example.co.uk',
-    phone: '+44 7911 123456',
-    avatar_url: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=160&q=80',
-    country: 'United Kingdom',
-    audience: 'Intended Parent',
-    channel: 'Google Meet',
-    meeting_url: 'https://meet.google.com/zizo-ip-adefolake',
-    note: 'UK diaspora couple seeking gestational surrogacy pathway in Lagos. Questions regarding newborn exit documentation and British high commission DNA protocol.',
-    internal_notes: 'Reviewed initial questionnaire. Both embryos created and vitrified at Bridge Clinic. Ready for match introduction.',
-    payment_status: 'not_required',
-    created_at: new Date(Date.now() - 86400000 * 2).toISOString(),
-  },
-  {
-    id: 'bk-2',
-    consultation_type_id: 'ct-4',
-    consultation_type: { name: 'Cost and Program Planning', duration_min: 45, price_minor: 0, currency: 'NGN' },
-    staff_id: '1',
-    assigned_staff: { full_name: 'Chizaram Ata' },
-    ...computeSlot(1, 14, 0, 45),
-    status: 'confirmed',
-    name: 'Dr. & Mrs. Okon',
-    email: 'okon.family@example.com',
-    phone: '+1 281 555 0192',
-    avatar_url: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=160&q=80',
-    country: 'United States',
-    audience: 'Intended Parent',
-    channel: 'Google Meet',
-    meeting_url: 'https://meet.google.com/zizo-cost-okon',
-    note: 'Houston-based physician couple interested in comprehensive cost breakdown, legal escrow safeguards, and international travel logistics.',
-    internal_notes: 'Sent 2026-2027 fee schedule v3. Focus conversation on escrow milestones and medical insurance contingency pool.',
-    payment_status: 'not_required',
-    created_at: new Date(Date.now() - 86400000 * 3).toISOString(),
-  },
-  {
-    id: 'bk-3',
-    consultation_type_id: 'ct-2',
-    consultation_type: { name: 'Surrogate Information Call', duration_min: 20, price_minor: 0, currency: 'NGN' },
-    staff_id: '2',
-    assigned_staff: { full_name: 'Amara Okafor' },
-    ...computeSlot(2, 11, 0, 20),
-    status: 'pending',
-    name: 'Blessing O.',
-    email: 'blessing.o@example.com',
-    phone: '+234 809 876 5432',
-    avatar_url: 'https://images.unsplash.com/photo-1567532939604-b6b5b0db2604?auto=format&fit=crop&w=160&q=80',
-    country: 'Nigeria',
-    audience: 'Surrogate',
-    channel: 'WhatsApp call',
-    meeting_url: 'https://wa.me/2348098765432',
-    note: 'Candidate completed online intake. Mother of two uncomplicated deliveries. Inquiring about housing support and allowance schedules.',
-    internal_notes: 'Verify spouse consent letter and check obstetric discharge summary from previous delivery.',
-    payment_status: 'not_required',
-    created_at: new Date(Date.now() - 86400000 * 1).toISOString(),
-  },
-  {
-    id: 'bk-4',
-    consultation_type_id: 'ct-3',
-    consultation_type: { name: 'Egg Donor Information Call', duration_min: 20, price_minor: 0, currency: 'NGN' },
-    staff_id: '2',
-    assigned_staff: { full_name: 'Amara Okafor' },
-    ...computeSlot(3, 15, 0, 20),
-    status: 'confirmed',
-    name: 'Kemi B.',
-    email: 'kemi.b@example.com',
-    phone: '+234 803 442 9811',
-    avatar_url: 'https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?auto=format&fit=crop&w=160&q=80',
-    country: 'Nigeria',
-    audience: 'Egg Donor',
-    channel: 'Google Meet',
-    meeting_url: 'https://meet.google.com/zizo-donor-kemi',
-    note: 'Graduate student in biochemistry. Inquiring about stimulation cycle protocol, medication self-administration, and confidentiality guarantees.',
-    internal_notes: 'AMH test result uploaded (3.4 ng/mL). Excellent candidate profile.',
-    payment_status: 'not_required',
-    created_at: new Date(Date.now() - 86400000 * 4).toISOString(),
-  },
-  {
-    id: 'bk-5',
-    consultation_type_id: 'ct-1',
-    consultation_type: { name: 'Intended Parent Consultation', duration_min: 30, price_minor: 0, currency: 'NGN' },
-    staff_id: '1',
-    assigned_staff: { full_name: 'Chizaram Ata' },
-    ...computeSlot(4, 16, 0, 30),
-    status: 'confirmed',
-    name: 'Sarah & Liam Jenkins',
-    email: 'jenkins.family@example.ca',
-    phone: '+1 416 555 8390',
-    avatar_url: 'https://images.unsplash.com/photo-1522075469751-3a6694fb2f61?auto=format&fit=crop&w=160&q=80',
-    country: 'Canada',
-    audience: 'Intended Parent',
-    channel: 'Google Meet',
-    meeting_url: 'https://meet.google.com/zizo-ip-jenkins',
-    note: 'Canadian couple reviewing African surrogacy options. Comparing legal parentage timelines and clinic success rates.',
-    internal_notes: 'Explain Ontario birth certificate acquisition process and coordinate with High Commission legal counsel.',
-    payment_status: 'not_required',
-    created_at: new Date(Date.now() - 86400000 * 5).toISOString(),
-  },
-  {
-    id: 'bk-6',
-    consultation_type_id: 'ct-4',
-    consultation_type: { name: 'Cost and Program Planning', duration_min: 45, price_minor: 0, currency: 'NGN' },
-    staff_id: '3',
-    assigned_staff: { full_name: 'Babatunde Adeyemi' },
-    ...computeSlot(5, 9, 30, 45),
-    status: 'confirmed',
-    name: 'David & Michael K.',
-    email: 'david.m.k@example.com.au',
-    phone: '+61 2 9876 5432',
-    avatar_url: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?auto=format&fit=crop&w=160&q=80',
-    country: 'Australia',
-    audience: 'Intended Parent',
-    channel: 'Google Meet',
-    meeting_url: 'https://meet.google.com/zizo-cost-aus',
-    note: 'Sydney-based couple. Discussing dedicated donor selection with independent gestational surrogate matching.',
-    internal_notes: 'Ensure legal framework deck includes Australia Part VII family law considerations.',
-    payment_status: 'not_required',
-    created_at: new Date(Date.now() - 86400000 * 2).toISOString(),
-  },
-  {
-    id: 'bk-7',
-    consultation_type_id: 'ct-2',
-    consultation_type: { name: 'Surrogate Information Call', duration_min: 20, price_minor: 0, currency: 'NGN' },
-    staff_id: '2',
-    assigned_staff: { full_name: 'Amara Okafor' },
-    ...computeSlot(6, 12, 0, 20),
-    status: 'pending',
-    name: 'Grace A.',
-    email: 'grace.a@example.com',
-    phone: '+234 812 345 6789',
-    avatar_url: 'https://images.unsplash.com/photo-1544005313-94ddf0286df2?auto=format&fit=crop&w=160&q=80',
-    country: 'Nigeria',
-    audience: 'Surrogate',
-    channel: 'Phone call',
-    meeting_url: null,
-    note: 'Registered nurse from Abuja inquiring about clinical screening requirements and travel accommodation in Lagos during cycle.',
-    internal_notes: 'Nurse practitioner background; verify availability for in-person baseline scan in Lagos.',
-    payment_status: 'not_required',
-    created_at: new Date(Date.now() - 86400000 * 1).toISOString(),
-  },
-
-  // --- 4 Past Consultations ---
-  {
-    id: 'bk-8',
-    consultation_type_id: 'ct-4',
-    consultation_type: { name: 'Cost and Program Planning', duration_min: 45, price_minor: 0, currency: 'NGN' },
-    staff_id: '1',
-    assigned_staff: { full_name: 'Chizaram Ata' },
-    ...computeSlot(-8, 11, 0, 45),
-    status: 'completed',
-    name: 'Parent SS & MV',
-    email: 'parents.ss.mv@example.com',
-    phone: '+1 415 555 2671',
-    avatar_url: 'https://images.unsplash.com/photo-1492562080023-ab3db95bfbce?auto=format&fit=crop&w=160&q=80',
-    country: 'United States',
-    audience: 'Intended Parent',
-    channel: 'Google Meet',
-    meeting_url: 'https://meet.google.com/zizo-ss-mv',
-    note: 'Detailed budgeting for dual embryo transfers and twin insurance rider.',
-    internal_notes: 'Consultation completed successfully. Retainer agreement sent and executed. Transitioned to active case CS-2026-001.',
-    payment_status: 'not_required',
-    created_at: new Date(Date.now() - 86400000 * 14).toISOString(),
-  },
-  {
-    id: 'bk-9',
-    consultation_type_id: 'ct-1',
-    consultation_type: { name: 'Intended Parent Consultation', duration_min: 30, price_minor: 0, currency: 'NGN' },
-    staff_id: '1',
-    assigned_staff: { full_name: 'Chizaram Ata' },
-    ...computeSlot(-5, 14, 0, 30),
-    status: 'completed',
-    name: 'Tunde & Bisola E.',
-    email: 'tunde.bisola@example.com',
-    phone: '+234 802 334 5566',
-    avatar_url: 'https://images.unsplash.com/photo-1506794778202-cad84cf45f1d?auto=format&fit=crop&w=160&q=80',
-    country: 'Nigeria',
-    audience: 'Intended Parent',
-    channel: 'Google Meet',
-    meeting_url: 'https://meet.google.com/zizo-tunde-bisola',
-    note: 'Domestic intended parents looking for accelerated surrogate matching in Lagos.',
-    internal_notes: 'Referred to Bridge Clinic for endometrial ultrasound. Matched with surrogate candidate SC-8821.',
-    payment_status: 'not_required',
-    created_at: new Date(Date.now() - 86400000 * 10).toISOString(),
-  },
-  {
-    id: 'bk-10',
-    consultation_type_id: 'ct-2',
-    consultation_type: { name: 'Surrogate Information Call', duration_min: 20, price_minor: 0, currency: 'NGN' },
-    staff_id: '2',
-    assigned_staff: { full_name: 'Amara Okafor' },
-    ...computeSlot(-3, 10, 0, 20),
-    status: 'completed',
-    name: 'Mary N.',
-    email: 'mary.n@example.com',
-    phone: '+234 816 778 8990',
-    avatar_url: 'https://images.unsplash.com/photo-1531746020798-e6953c6e8e04?auto=format&fit=crop&w=160&q=80',
-    country: 'Nigeria',
-    audience: 'Surrogate',
-    channel: 'WhatsApp call',
-    meeting_url: 'https://wa.me/2348167788990',
-    note: 'Initial surrogate intake call. Discussed medical checkups and family support.',
-    internal_notes: 'Completed telephone interview. Candidate scored 95% on readiness checklist. Scheduled for clinic baseline.',
-    payment_status: 'not_required',
-    created_at: new Date(Date.now() - 86400000 * 7).toISOString(),
-  },
-  {
-    id: 'bk-11',
-    consultation_type_id: 'ct-1',
-    consultation_type: { name: 'Intended Parent Consultation', duration_min: 30, price_minor: 0, currency: 'NGN' },
-    staff_id: '3',
-    assigned_staff: { full_name: 'Babatunde Adeyemi' },
-    ...computeSlot(-2, 15, 0, 30),
-    status: 'no_show',
-    name: 'Eunice W.',
-    email: 'eunice.w@example.com.gh',
-    phone: '+233 24 123 4567',
-    avatar_url: 'https://images.unsplash.com/photo-1573497019940-1c28c88b4f3e?auto=format&fit=crop&w=160&q=80',
-    country: 'Ghana',
-    audience: 'Intended Parent',
-    channel: 'Google Meet',
-    meeting_url: 'https://meet.google.com/zizo-eunice-w',
-    note: 'Ghanaian client exploring IVF clinic options in Nigeria.',
-    internal_notes: 'Client did not connect on Google Meet. Sent automated follow-up email and WhatsApp invite to reschedule.',
-    payment_status: 'not_required',
-    created_at: new Date(Date.now() - 86400000 * 6).toISOString(),
-  },
-
-  // --- 2 Cancelled Consultations ---
-  {
-    id: 'bk-12',
-    consultation_type_id: 'ct-3',
-    consultation_type: { name: 'Egg Donor Information Call', duration_min: 20, price_minor: 0, currency: 'NGN' },
-    staff_id: '2',
-    assigned_staff: { full_name: 'Amara Okafor' },
-    ...computeSlot(-6, 15, 0, 20),
-    status: 'cancelled',
-    name: 'Chioma E.',
-    email: 'chioma.e@example.com',
-    phone: '+234 703 111 2233',
-    avatar_url: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=160&q=80',
-    country: 'Nigeria',
-    audience: 'Egg Donor',
-    channel: 'Phone call',
-    meeting_url: null,
-    note: 'Rescheduling requested due to university semester exam timetable.',
-    internal_notes: 'Candidate requested postponement until end of semester. Re-engagement flag set for next month.',
-    payment_status: 'not_required',
-    created_at: new Date(Date.now() - 86400000 * 9).toISOString(),
-  },
-  {
-    id: 'bk-13',
-    consultation_type_id: 'ct-1',
-    consultation_type: { name: 'Intended Parent Consultation', duration_min: 30, price_minor: 0, currency: 'NGN' },
-    staff_id: '1',
-    assigned_staff: { full_name: 'Chizaram Ata' },
-    ...computeSlot(-1, 13, 0, 30),
-    status: 'cancelled',
-    name: 'Mark & Elena V.',
-    email: 'elena.mark.v@example.de',
-    phone: '+49 170 1234567',
-    avatar_url: 'https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?auto=format&fit=crop&w=160&q=80',
-    country: 'Germany',
-    audience: 'Intended Parent',
-    channel: 'Google Meet',
-    meeting_url: 'https://meet.google.com/zizo-mark-elena',
-    note: 'Munich-based intended parents inquiring on cross-border surrogacy feasibility.',
-    internal_notes: 'Cancelled by client due to sudden international travel. Will rebook via client portal.',
-    payment_status: 'not_required',
-    created_at: new Date(Date.now() - 86400000 * 4).toISOString(),
-  },
-];
-
-const loadInitialBookings = (): Booking[] => {
-  if (typeof window === 'undefined') return generateDummyBookings();
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed) && parsed.length > 0) {
-        const nowIso = new Date().toISOString();
-        const hasUpcoming = parsed.some((b: Booking) => b.status !== 'cancelled' && b.start_at >= nowIso);
-        if (hasUpcoming) {
-          return parsed;
-        }
-      }
-    }
-  } catch (e) {
-    console.error('Failed to parse bookings from localStorage', e);
-  }
-  const fresh = generateDummyBookings();
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(fresh));
-  } catch {}
-  return fresh;
-};
 
 export const BookingsPage: React.FC = () => {
   const { toast } = useNotifications();
   const { isOwner } = usePermissions();
 
-  const [bookings, setBookings] = useState<Booking[]>(() => loadInitialBookings());
+  const [bookings, setBookings] = useState<Booking[]>([]);
+  const [consultationTypes, setConsultationTypes] = useState<Array<{ id: string; name: string; duration_min: number }>>([]);
+  const [staffMembers, setStaffMembers] = useState<Array<{ id: string; full_name: string }>>([]);
+  const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<'upcoming' | 'past' | 'cancelled' | 'all'>('upcoming');
   const [viewMode, setViewMode] = useState<'list' | 'calendar'>('list');
-
-  React.useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(bookings));
-    } catch (e) {
-      console.error('Failed to save bookings to localStorage', e);
-    }
-  }, [bookings]);
-
-  const handleResetDemoData = () => {
-    const fresh = generateDummyBookings();
-    setBookings(fresh);
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(fresh));
-    } catch {}
-    toast('Demo Data Restored', 'Reset bookings to 13 realistic active consultations.', 'info');
-  };
 
   // Drawer & modal states
   const [selectedBooking, setSelectedBooking] = useState<Booking | null>(null);
@@ -395,7 +51,7 @@ export const BookingsPage: React.FC = () => {
   const [newEmail, setNewEmail] = useState('');
   const [newPhone, setNewPhone] = useState('');
   const [newAudience, setNewAudience] = useState('Intended Parent');
-  const [newConsultationTypeId, setNewConsultationTypeId] = useState('ct-1');
+  const [newConsultationTypeId, setNewConsultationTypeId] = useState('');
   const [newCountry, setNewCountry] = useState('Nigeria');
   const [newAppointmentDate, setNewAppointmentDate] = useState(() => {
     const d = new Date(Date.now() + 86400000 * 2);
@@ -404,8 +60,37 @@ export const BookingsPage: React.FC = () => {
   const [newAppointmentTime, setNewAppointmentTime] = useState('10:00');
   const [newChannel, setNewChannel] = useState('Google Meet');
   const [newMeetingUrl, setNewMeetingUrl] = useState('');
-  const [newStaffId, setNewStaffId] = useState('1');
+  const [newStaffId, setNewStaffId] = useState('');
   const [newNote, setNewNote] = useState('');
+
+  const fetchBookings = useCallback(async () => {
+    try {
+      const data = await adminFetch<{
+        bookings: Booking[];
+        consultationTypes?: Array<{ id: string; name: string; duration_min: number }>;
+        staff?: Array<{ id: string; full_name: string }>;
+      }>('/api/admin/bookings');
+      setBookings(data.bookings || []);
+      const cts = data.consultationTypes || [];
+      setConsultationTypes(cts);
+      if (cts.length > 0) {
+        setNewConsultationTypeId((prev) => prev || cts[0].id);
+      }
+      const st = data.staff || [];
+      setStaffMembers(st);
+      if (st.length > 0) {
+        setNewStaffId((prev) => prev || st[0].id);
+      }
+    } catch {
+      toast('Load Failed', 'Could not load consultation bookings from database.', 'error');
+    } finally {
+      setLoading(false);
+    }
+  }, [toast]);
+
+  useEffect(() => {
+    fetchBookings();
+  }, [fetchBookings]);
 
   const handleOpenBookingDetails = (b: Booking) => {
     setSelectedBooking(b);
@@ -415,24 +100,41 @@ export const BookingsPage: React.FC = () => {
     setIsEditingNotes(false);
   };
 
-  const handleSaveMeetingUrl = () => {
-    if (!selectedBooking) return;
-    setBookings((prev) =>
-      prev.map((b) => (b.id === selectedBooking.id ? { ...b, meeting_url: editMeetingUrl } : b))
-    );
-    setSelectedBooking((prev) => (prev ? { ...prev, meeting_url: editMeetingUrl } : null));
-    setIsEditingMeeting(false);
-    toast('Meeting Link Saved', 'Consultation meeting URL has been updated.', 'success');
+  const patchBooking = async (id: string, updates: Record<string, any>) => {
+    await adminFetch(`/api/admin/bookings/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(updates),
+    });
   };
 
-  const handleSaveInternalNotes = () => {
+  const handleSaveMeetingUrl = async () => {
     if (!selectedBooking) return;
-    setBookings((prev) =>
-      prev.map((b) => (b.id === selectedBooking.id ? { ...b, internal_notes: editInternalNotes } : b))
-    );
-    setSelectedBooking((prev) => (prev ? { ...prev, internal_notes: editInternalNotes } : null));
-    setIsEditingNotes(false);
-    toast('Notes Saved', 'Internal coordinator notes have been updated.', 'success');
+    try {
+      await patchBooking(selectedBooking.id, { meeting_url: editMeetingUrl.trim() || null });
+      setBookings((prev) =>
+        prev.map((b) => (b.id === selectedBooking.id ? { ...b, meeting_url: editMeetingUrl } : b))
+      );
+      setSelectedBooking((prev) => (prev ? { ...prev, meeting_url: editMeetingUrl } : null));
+      setIsEditingMeeting(false);
+      toast('Meeting Link Saved', 'Consultation meeting URL updated in database.', 'success');
+    } catch {
+      toast('Save Failed', 'Could not update meeting URL.', 'error');
+    }
+  };
+
+  const handleSaveInternalNotes = async () => {
+    if (!selectedBooking) return;
+    try {
+      await patchBooking(selectedBooking.id, { internal_notes: editInternalNotes });
+      setBookings((prev) =>
+        prev.map((b) => (b.id === selectedBooking.id ? { ...b, internal_notes: editInternalNotes } : b))
+      );
+      setSelectedBooking((prev) => (prev ? { ...prev, internal_notes: editInternalNotes } : null));
+      setIsEditingNotes(false);
+      toast('Notes Saved', 'Internal coordinator notes updated in database.', 'success');
+    } catch {
+      toast('Save Failed', 'Could not update internal notes.', 'error');
+    }
   };
 
   // Filter bookings by active tab
@@ -450,19 +152,25 @@ export const BookingsPage: React.FC = () => {
     return true;
   });
 
-  const handleStatusChange = (bookingId: string, newStatus: BookingStatus) => {
-    setBookings((prev) =>
-      prev.map((b) => (b.id === bookingId ? { ...b, status: newStatus } : b))
-    );
-    setSelectedBooking(null);
-    toast('Status Updated', `Booking status changed to ${newStatus.replace('_', ' ')}.`, 'success');
+  const handleStatusChange = async (bookingId: string, newStatus: BookingStatus) => {
+    try {
+      await patchBooking(bookingId, { status: newStatus });
+      setBookings((prev) =>
+        prev.map((b) => (b.id === bookingId ? { ...b, status: newStatus } : b))
+      );
+      setSelectedBooking(null);
+      toast('Status Updated', `Booking status changed to ${newStatus.replace('_', ' ')}.`, 'success');
+    } catch {
+      toast('Update Failed', 'Could not update booking status.', 'error');
+    }
   };
 
-  const handleReschedule = () => {
+  const handleReschedule = async () => {
     if (!selectedBooking || !newDate || !newTime) return;
-    const startIso = `${newDate}T${newTime}:00Z`;
+    const startIso = new Date(`${newDate}T${newTime}:00Z`).toISOString();
+    const durationMin = selectedBooking.consultation_type?.duration_min || 30;
+    const endIso = new Date(new Date(startIso).getTime() + durationMin * 60000).toISOString();
 
-    // Overlap exclusion check simulation
     const conflict = bookings.find(
       (b) => b.id !== selectedBooking.id && b.start_at === startIso && b.status !== 'cancelled'
     );
@@ -471,29 +179,23 @@ export const BookingsPage: React.FC = () => {
       return;
     }
 
-    setBookings((prev) =>
-      prev.map((b) => (b.id === selectedBooking.id ? { ...b, start_at: startIso } : b))
-    );
-
-    toast(
-      'Rescheduled',
-      `Booking rescheduled to ${newDate} at ${newTime} (WAT).${notifyClient ? ' Client notified by email.' : ''}`,
-      'success'
-    );
-    setRescheduleModalOpen(false);
-    setSelectedBooking(null);
+    try {
+      await patchBooking(selectedBooking.id, { start_at: startIso, end_at: endIso });
+      setBookings((prev) =>
+        prev.map((b) => (b.id === selectedBooking.id ? { ...b, start_at: startIso, end_at: endIso } : b))
+      );
+      toast('Rescheduled', `Booking rescheduled to ${newDate} at ${newTime} (WAT).`, 'success');
+      setRescheduleModalOpen(false);
+      setSelectedBooking(null);
+    } catch {
+      toast('Reschedule Failed', 'Could not reschedule consultation.', 'error');
+    }
   };
 
-  const handleCancelBooking = () => {
+  const handleCancelBooking = async () => {
     if (!selectedBooking) return;
-    handleStatusChange(selectedBooking.id, 'cancelled');
-    toast(
-      'Booking Cancelled',
-      `Appointment cancelled.${notifyClient ? ' Client received cancellation notice.' : ''}`,
-      'info'
-    );
+    await handleStatusChange(selectedBooking.id, 'cancelled');
     setCancelModalOpen(false);
-    setSelectedBooking(null);
   };
 
   const columns = React.useMemo<ColumnDef<Booking>[]>(
@@ -643,9 +345,14 @@ export const BookingsPage: React.FC = () => {
                         label: 'Delete booking',
                         destructive: true,
                         dividerAbove: true,
-                        onClick: () => {
-                          setBookings((prev) => prev.filter((item) => item.id !== b.id));
-                          toast('Deleted', 'Booking record removed.', 'info');
+                        onClick: async () => {
+                          try {
+                            await adminFetch(`/api/admin/bookings/${b.id}`, { method: 'DELETE' });
+                            setBookings((prev) => prev.filter((item) => item.id !== b.id));
+                            toast('Deleted', 'Booking record removed from database.', 'info');
+                          } catch {
+                            toast('Delete Failed', 'Could not delete booking.', 'error');
+                          }
                         },
                       },
                     ]
@@ -693,15 +400,6 @@ export const BookingsPage: React.FC = () => {
             </div>
 
             <Button
-              variant="secondary"
-              onClick={handleResetDemoData}
-              iconLeading={<RefreshCw01 className="w-4 h-4" />}
-              title="Reset consultation bookings to 13 realistic samples"
-            >
-              Reset Demo Data
-            </Button>
-
-            <Button
               onClick={() => setCreateDrawerOpen(true)}
               iconLeading={<Plus className="w-4 h-4" />}
             >
@@ -742,8 +440,9 @@ export const BookingsPage: React.FC = () => {
         <DataTable
           data={filteredBookings}
           columns={columns}
+          isLoading={loading}
           searchPlaceholder="Search bookings by client, email, channel..."
-          onRowClick={(row) => setSelectedBooking(row)}
+          onRowClick={(row) => handleOpenBookingDetails(row)}
           emptyState={{
             title: 'No bookings found',
             description: `There are currently no ${activeTab} consultations.`,
@@ -1106,42 +805,43 @@ export const BookingsPage: React.FC = () => {
         description="Book a verified appointment for an intended parent, surrogate, or egg donor."
       >
         <form
-          onSubmit={(e) => {
+          onSubmit={async (e) => {
             e.preventDefault();
-            const selType = CONSULTATION_TYPES.find((c) => c.id === newConsultationTypeId) || CONSULTATION_TYPES[0];
-            const selStaff = STAFF_MEMBERS.find((s) => s.id === newStaffId) || STAFF_MEMBERS[0];
+            const selType = consultationTypes.find((c) => c.id === newConsultationTypeId) || consultationTypes[0];
+            if (!selType) {
+              toast('Missing Consultation Type', 'Please add a consultation type first before creating a booking.', 'error');
+              return;
+            }
             const startIso = `${newAppointmentDate}T${newAppointmentTime}:00Z`;
-            const endIso = new Date(new Date(startIso).getTime() + selType.duration_min * 60000).toISOString();
-
-            const newBk: Booking = {
-              id: 'bk-' + Date.now(),
-              consultation_type_id: selType.id,
-              consultation_type: { name: selType.name, duration_min: selType.duration_min, price_minor: 0, currency: 'NGN' },
-              staff_id: selStaff.id,
-              assigned_staff: { full_name: selStaff.full_name },
-              start_at: startIso,
-              end_at: endIso,
-              status: 'confirmed',
-              name: newName,
-              email: newEmail,
-              phone: newPhone,
-              country: newCountry,
-              audience: newAudience,
-              channel: newChannel,
-              meeting_url: newMeetingUrl.trim() || (newChannel === 'Google Meet' ? 'https://meet.google.com/zizo-consult' : null),
-              note: newNote.trim() || null,
-              internal_notes: 'Created manually by coordinator.',
-              payment_status: 'not_required',
-              created_at: new Date().toISOString(),
-            };
-            setBookings((prev) => [newBk, ...prev]);
-            toast('Booking Created', `Scheduled ${selType.name} for ${newName}.`, 'success');
-            setCreateDrawerOpen(false);
-            setNewName('');
-            setNewEmail('');
-            setNewPhone('');
-            setNewMeetingUrl('');
-            setNewNote('');
+            try {
+              await adminFetch('/api/admin/bookings', {
+                method: 'POST',
+                body: JSON.stringify({
+                  consultation_type_id: selType.id,
+                  staff_id: newStaffId || undefined,
+                  start_at: startIso,
+                  name: newName,
+                  email: newEmail,
+                  phone: newPhone,
+                  country: newCountry,
+                  audience: newAudience,
+                  channel: newChannel,
+                  meeting_url: newMeetingUrl.trim() || null,
+                  note: newNote.trim() || null,
+                  internal_notes: 'Created manually by coordinator.',
+                }),
+              });
+              toast('Booking Created', `Scheduled ${selType.name} for ${newName}.`, 'success');
+              setCreateDrawerOpen(false);
+              setNewName('');
+              setNewEmail('');
+              setNewPhone('');
+              setNewMeetingUrl('');
+              setNewNote('');
+              fetchBookings();
+            } catch (err: any) {
+              toast('Save Failed', err.message || 'Could not schedule booking.', 'error');
+            }
           }}
           className="space-y-4"
         >
@@ -1169,10 +869,14 @@ export const BookingsPage: React.FC = () => {
             label="Consultation Type"
             value={newConsultationTypeId}
             onChange={(e) => setNewConsultationTypeId(e.target.value)}
-            options={CONSULTATION_TYPES.map((c) => ({
-              value: c.id,
-              label: `${c.name} (${c.duration_min} min)`,
-            }))}
+            options={
+              consultationTypes.length > 0
+                ? consultationTypes.map((c) => ({
+                    value: c.id,
+                    label: `${c.name} (${c.duration_min} min)`,
+                  }))
+                : [{ value: '', label: 'No active consultation types yet' }]
+            }
           />
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -1196,7 +900,7 @@ export const BookingsPage: React.FC = () => {
               label="Assigned Coordinator"
               value={newStaffId}
               onChange={(e) => setNewStaffId(e.target.value)}
-              options={STAFF_MEMBERS.map((s) => ({
+              options={staffMembers.map((s) => ({
                 value: s.id,
                 label: s.full_name,
               }))}

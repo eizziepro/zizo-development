@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import type { ColumnDef } from '@tanstack/react-table';
 import { PageHeader } from '../components/untitledui/PageHeader';
 import { DataTable } from '../components/common/DataTable';
@@ -14,70 +14,35 @@ import { Select } from '../components/untitledui/Select';
 import { Textarea } from '../components/untitledui/Textarea';
 import { ConfirmModal } from '../components/common/ConfirmModal';
 import { useNotifications } from '../context/NotificationContext';
-import { useAuditLog } from '../hooks/useAuditLog';
-import { Star01, Plus, Edit01 } from '@untitledui/icons';
+import { adminFetch } from '../lib/api';
+import { Star01, Plus } from '@untitledui/icons';
 import type { Review } from '../types';
-
-const INITIAL_REVIEWS: Review[] = [
-  {
-    id: 'rev-1',
-    display_name: 'Parent AJ',
-    role: 'Intended Parent',
-    rating: 5,
-    title: 'Peace of mind across continents',
-    body: 'The coordination between Lagos and our local clinic in London was seamless. Every legal contract and ultrasound milestone was shared promptly.',
-    country: 'United Kingdom',
-    avatar_url: 'https://images.unsplash.com/photo-1492562080023-ab3db95bfbce?auto=format&fit=crop&w=160&q=80',
-    status: 'approved',
-    featured: true,
-    verified: true,
-    source: 'token',
-    created_at: '2026-11-05T10:00:00Z',
-    approved_at: '2026-11-06T09:00:00Z',
-  },
-  {
-    id: 'rev-2',
-    display_name: 'B.O., Surrogate Mother',
-    role: 'Surrogate',
-    rating: 5,
-    title: 'Treated with dignity and medical excellence',
-    body: 'The coordinator accompanied me to every hospital visit. Housing allowances and post-birth nutrition were handled with immense care.',
-    country: 'Nigeria',
-    avatar_url: 'https://images.unsplash.com/photo-1567532939604-b6b5b0db2604?auto=format&fit=crop&w=160&q=80',
-    status: 'approved',
-    featured: true,
-    verified: true,
-    source: 'legacy',
-    created_at: '2026-10-20T12:00:00Z',
-    approved_at: '2026-10-21T08:00:00Z',
-  },
-  {
-    id: 'rev-3',
-    display_name: 'Anonymous Donor',
-    role: 'Egg Donor',
-    rating: 5,
-    title: 'Transparent compensation and gentle care',
-    body: 'Chizaram explained each medication cycle clearly. My privacy and confidentiality were completely respected throughout.',
-    country: 'Nigeria',
-    avatar_url: 'https://images.unsplash.com/photo-1524504388940-b1c1722653e1?auto=format&fit=crop&w=160&q=80',
-    status: 'pending',
-    featured: false,
-    verified: false,
-    source: 'public',
-    created_at: '2026-11-17T16:00:00Z',
-  },
-];
 
 export const ReviewsPage: React.FC = () => {
   const { toast } = useNotifications();
-  const { logAction } = useAuditLog();
 
-  const [reviews, setReviews] = useState<Review[]>(INITIAL_REVIEWS);
+  const [reviews, setReviews] = useState<Review[]>([]);
+  const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<'all' | 'pending' | 'approved' | 'featured' | 'rejected'>('all');
   const [sourceFilter, setSourceFilter] = useState<string>('all');
   const [selectedReview, setSelectedReview] = useState<Review | null>(null);
   const [reviewToDelete, setReviewToDelete] = useState<Review | null>(null);
   const [replyText, setReplyText] = useState('');
+
+  const fetchReviews = useCallback(async () => {
+    try {
+      const data = await adminFetch<{ reviews: Review[] }>('/api/admin/reviews');
+      setReviews(data.reviews || []);
+    } catch {
+      toast('Load Failed', 'Could not load reviews from database.', 'error');
+    } finally {
+      setLoading(false);
+    }
+  }, [toast]);
+
+  useEffect(() => {
+    fetchReviews();
+  }, [fetchReviews]);
 
   // Add Testimonial State
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
@@ -117,64 +82,63 @@ export const ReviewsPage: React.FC = () => {
     setIsEditModalOpen(true);
   };
 
-  const handleSaveEdit = (e: React.FormEvent) => {
+  const handleSaveEdit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingReview) return;
 
-    const updated: Review = {
-      ...editingReview,
-      display_name: editName.trim() || editingReview.display_name,
-      role: editRole,
-      rating: Number(editRating) || 5,
-      title: editTitle.trim() || editingReview.title,
-      body: editBody.trim() || editingReview.body,
-      country: editCountry.trim() || null,
-      journey_year: Number(editJourneyYear) || null,
-      featured: editFeatured,
-    };
-
-    setReviews((prev) => prev.map((r) => (r.id === editingReview.id ? updated : r)));
-    if (selectedReview?.id === editingReview.id) setSelectedReview(updated);
-    setIsEditModalOpen(false);
-    toast('Story Updated', 'Testimonial details updated successfully.', 'success');
+    try {
+      await adminFetch(`/api/admin/reviews/${editingReview.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          action: 'edit',
+          display_name: editName.trim() || editingReview.display_name,
+          role: editRole,
+          rating: Number(editRating) || 5,
+          title: editTitle.trim() || editingReview.title,
+          body: editBody.trim() || editingReview.body,
+          country: editCountry.trim() || null,
+          featured: editFeatured,
+        }),
+      });
+      setIsEditModalOpen(false);
+      setSelectedReview(null);
+      toast('Story Updated', 'Testimonial saved to database.', 'success');
+      fetchReviews();
+    } catch {
+      toast('Save Failed', 'Could not update testimonial.', 'error');
+    }
   };
 
-  const handleAddReview = (e: React.FormEvent) => {
+  const handleAddReview = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!addName.trim() || !addTitle.trim() || !addBody.trim()) return;
 
-    const newRev: Review = {
-      id: `rev-${Date.now()}`,
-      display_name: addName.trim(),
-      role: addRole,
-      rating: Number(addRating) || 5,
-      title: addTitle.trim(),
-      body: addBody.trim(),
-      country: addCountry.trim() || null,
-      journey_year: Number(addJourneyYear) || 2026,
-      status: addStatus,
-      featured: addFeatured,
-      verified: addSource === 'token',
-      source: addSource,
-      created_at: new Date().toISOString(),
-      approved_at: addStatus === 'approved' ? new Date().toISOString() : null,
-    };
-
-    setReviews((prev) => [newRev, ...prev]);
-    logAction({
-      action: 'ADD_TESTIMONIAL',
-      tableName: 'reviews',
-      recordId: newRev.id,
-      diff: { name: newRev.display_name, role: newRev.role },
-    });
-    toast('Testimonial Added', `Story for ${newRev.display_name} recorded.`, 'success');
-    setIsAddModalOpen(false);
-    setAddName('');
-    setAddTitle('');
-    setAddBody('');
+    try {
+      await adminFetch('/api/admin/reviews', {
+        method: 'POST',
+        body: JSON.stringify({
+          display_name: addName.trim(),
+          role: addRole,
+          rating: Number(addRating) || 5,
+          title: addTitle.trim(),
+          body: addBody.trim(),
+          country: addCountry.trim() || null,
+          status: addStatus,
+          featured: addFeatured,
+          source: addSource,
+        }),
+      });
+      toast('Testimonial Added', `Story for ${addName.trim()} saved to database.`, 'success');
+      setIsAddModalOpen(false);
+      setAddName('');
+      setAddTitle('');
+      setAddBody('');
+      fetchReviews();
+    } catch {
+      toast('Save Failed', 'Could not save testimonial.', 'error');
+    }
   };
 
-  // Filter reviews
   const filteredReviews = reviews.filter((r) => {
     if (activeTab === 'pending' && r.status !== 'pending') return false;
     if (activeTab === 'approved' && r.status !== 'approved') return false;
@@ -184,37 +148,48 @@ export const ReviewsPage: React.FC = () => {
     return true;
   });
 
-  const handleStatusChange = (id: string, status: Review['status']) => {
-    setReviews((prev) =>
-      prev.map((r) => (r.id === id ? { ...r, status, approved_at: status === 'approved' ? new Date().toISOString() : r.approved_at } : r))
-    );
-    setSelectedReview(null);
-    logAction({
-      action: 'UPDATE_REVIEW_STATUS',
-      tableName: 'reviews',
-      recordId: id,
-      diff: { status },
-    });
-    toast('Review Moderated', `Status updated to ${status}.`, 'success');
+  const handleStatusChange = async (id: string, status: Review['status']) => {
+    try {
+      await adminFetch(`/api/admin/reviews/${id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status }),
+      });
+      setReviews((prev) =>
+        prev.map((r) =>
+          r.id === id ? { ...r, status, approved_at: status === 'approved' ? new Date().toISOString() : r.approved_at } : r
+        )
+      );
+      setSelectedReview(null);
+      toast('Review Moderated', `Status updated to ${status}.`, 'success');
+    } catch {
+      toast('Update Failed', 'Could not update review status.', 'error');
+    }
   };
 
-  const handleToggleFeatured = (id: string, current: boolean) => {
-    setReviews((prev) =>
-      prev.map((r) => (r.id === id ? { ...r, featured: !current } : r))
-    );
-    toast('Featured Updated', 'Homepage showcase status updated.', 'info');
+  const handleToggleFeatured = async (id: string) => {
+    try {
+      await adminFetch(`/api/admin/reviews/${id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ action: 'toggle_feature' }),
+      });
+      setReviews((prev) => prev.map((r) => (r.id === id ? { ...r, featured: !r.featured } : r)));
+      toast('Featured Updated', 'Homepage showcase status updated.', 'info');
+    } catch {
+      toast('Update Failed', 'Could not update featured status.', 'error');
+    }
   };
 
-  const handleDelete = () => {
+  const handleDelete = async () => {
     if (!reviewToDelete) return;
-    setReviews((prev) => prev.filter((r) => r.id !== reviewToDelete.id));
-    logAction({
-      action: 'DELETE_REVIEW',
-      tableName: 'reviews',
-      recordId: reviewToDelete.id,
-    });
-    toast('Review Deleted', 'Review removed permanently.', 'info');
-    setReviewToDelete(null);
+    try {
+      await adminFetch(`/api/admin/reviews/${reviewToDelete.id}`, { method: 'DELETE' });
+      setReviews((prev) => prev.filter((r) => r.id !== reviewToDelete.id));
+      toast('Review Deleted', 'Review removed permanently.', 'info');
+    } catch {
+      toast('Delete Failed', 'Could not delete review.', 'error');
+    } finally {
+      setReviewToDelete(null);
+    }
   };
 
   const renderStars = (rating: number) => {
@@ -349,7 +324,7 @@ export const ReviewsPage: React.FC = () => {
                 {
                   id: 'feature',
                   label: r.featured ? 'Unfeature' : 'Feature on Homepage',
-                  onClick: () => handleToggleFeatured(r.id, r.featured),
+                  onClick: () => handleToggleFeatured(r.id),
                 },
                 {
                   id: 'reject',
@@ -423,10 +398,15 @@ export const ReviewsPage: React.FC = () => {
       <DataTable
         data={filteredReviews}
         columns={columns}
+        isLoading={loading}
         searchPlaceholder="Search reviews by title, reviewer..."
         onRowClick={(row) => {
           setSelectedReview(row);
           setReplyText(row.admin_reply || '');
+        }}
+        emptyState={{
+          title: 'No reviews found',
+          description: 'Client reviews and verified testimonials will appear here.',
         }}
       />
 
@@ -488,11 +468,20 @@ export const ReviewsPage: React.FC = () => {
               <Button
                 size="sm"
                 variant="secondary"
-                onClick={() => {
-                  setReviews((prev) =>
-                    prev.map((r) => (r.id === selectedReview.id ? { ...r, admin_reply: replyText } : r))
-                  );
-                  toast('Reply Saved', 'Public coordinator reply saved.', 'info');
+                onClick={async () => {
+                  try {
+                    await adminFetch(`/api/admin/reviews/${selectedReview.id}`, {
+                      method: 'PATCH',
+                      body: JSON.stringify({ action: 'edit', admin_reply: replyText }),
+                    });
+                    setReviews((prev) =>
+                      prev.map((r) => (r.id === selectedReview.id ? { ...r, admin_reply: replyText } : r))
+                    );
+                    setSelectedReview((prev) => (prev ? { ...prev, admin_reply: replyText } : null));
+                    toast('Reply Saved', 'Public coordinator reply saved to database.', 'success');
+                  } catch {
+                    toast('Save Failed', 'Could not save reply.', 'error');
+                  }
                 }}
               >
                 Save Reply

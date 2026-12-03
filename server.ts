@@ -13,6 +13,7 @@ import { generateIcsContent, generateGoogleCalendarUrl } from './lib/ics';
 import {
   createSignedToken,
   generateTotpSecret,
+  hashPassword,
   randomToken,
   sha256Hex,
   verifyPassword,
@@ -218,6 +219,49 @@ async function queueEmail(
   ).run(id, toEmail, subject, bodyText, hasIcs ? 1 : 0, status, now);
 
   return { ok: status !== 'failed', status, id };
+}
+
+function safeJsonParse<T>(val: unknown, fallback: T): T {
+  if (val === null || val === undefined) return fallback;
+  if (typeof val !== 'string') return val as T;
+  try {
+    return JSON.parse(val) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+function formatStaffProfile(s: any) {
+  if (!s) return null;
+  return {
+    id: s.id,
+    user_id: s.user_id || s.id,
+    email: s.email,
+    full_name: s.full_name,
+    role: s.role,
+    active: Boolean(s.active),
+    display_name: s.display_name || s.full_name?.split(' ')[0] || 'Staff',
+    phone: s.phone || '',
+    whatsapp: s.whatsapp || '',
+    job_title: s.job_title || '',
+    department: s.department || '',
+    bio: s.bio || '',
+    location: s.location || 'Lagos, Nigeria',
+    timezone: s.timezone || 'Africa/Lagos',
+    language: s.language || 'en',
+    avatar_path: s.avatar_path || null,
+    links: safeJsonParse(s.links, {}),
+    emergency_contact: safeJsonParse(s.emergency_contact, {}),
+    notification_prefs: safeJsonParse(s.notification_prefs, {
+      booking: true,
+      inquiry: true,
+      application: true,
+      review: false,
+    }),
+    permissions: safeJsonParse(s.permissions, []),
+    totp_enabled: Boolean(s.totp_enabled),
+    created_at: s.created_at,
+  };
 }
 
 let rebuildTimer: NodeJS.Timeout | null = null;
@@ -1006,12 +1050,7 @@ app.post('/api/admin/auth/login', (req, res) => {
 
   res.json({
     ok: true,
-    staff: {
-      id: staff.id,
-      email: staff.email,
-      role: staff.role,
-      full_name: staff.full_name,
-    },
+    staff: formatStaffProfile(staff),
   });
 });
 
@@ -1062,17 +1101,161 @@ app.post('/api/admin/auth/verify-totp', (req, res) => {
   );
   res.json({
     ok: true,
-    staff: {
-      id: staff.id,
-      email: staff.email,
-      role: staff.role,
-      full_name: staff.full_name,
-    },
+    staff: formatStaffProfile(staff),
   });
 });
 
 app.get('/api/admin/auth/me', requireStaff(), (req: AuthedRequest, res) => {
-  res.json({ staff: req.staff });
+  const db = getDb();
+  const row = db.prepare('SELECT * FROM staff WHERE id = ? AND active = 1').get(req.staff!.id) as any;
+  res.json({ staff: row ? formatStaffProfile(row) : req.staff });
+});
+
+app.patch('/api/admin/profile', requireStaff(), (req: AuthedRequest, res) => {
+  const db = getDb();
+  const b = req.body || {};
+  db.prepare(
+    `UPDATE staff SET
+      full_name = COALESCE(?, full_name),
+      display_name = COALESCE(?, display_name),
+      phone = COALESCE(?, phone),
+      whatsapp = COALESCE(?, whatsapp),
+      job_title = COALESCE(?, job_title),
+      department = COALESCE(?, department),
+      bio = COALESCE(?, bio),
+      location = COALESCE(?, location),
+      timezone = COALESCE(?, timezone),
+      language = COALESCE(?, language),
+      avatar_path = CASE WHEN ? THEN ? ELSE avatar_path END,
+      links = COALESCE(?, links),
+      emergency_contact = COALESCE(?, emergency_contact),
+      notification_prefs = COALESCE(?, notification_prefs)
+     WHERE id = ?`
+  ).run(
+    b.full_name !== undefined ? String(b.full_name) : null,
+    b.display_name !== undefined ? String(b.display_name) : null,
+    b.phone !== undefined ? String(b.phone) : null,
+    b.whatsapp !== undefined ? String(b.whatsapp) : null,
+    b.job_title !== undefined ? String(b.job_title) : null,
+    b.department !== undefined ? String(b.department) : null,
+    b.bio !== undefined ? String(b.bio) : null,
+    b.location !== undefined ? String(b.location) : null,
+    b.timezone !== undefined ? String(b.timezone) : null,
+    b.language !== undefined ? String(b.language) : null,
+    b.avatar_path !== undefined ? 1 : 0,
+    b.avatar_path ? String(b.avatar_path) : null,
+    b.links !== undefined ? JSON.stringify(b.links) : null,
+    b.emergency_contact !== undefined ? JSON.stringify(b.emergency_contact) : null,
+    b.notification_prefs !== undefined ? JSON.stringify(b.notification_prefs) : null,
+    req.staff!.id
+  );
+  const updated = db.prepare('SELECT * FROM staff WHERE id = ?').get(req.staff!.id) as any;
+  logAudit(req.staff!.email, 'update_profile', 'staff', req.staff!.id, {});
+  res.json({ ok: true, staff: formatStaffProfile(updated) });
+});
+
+app.post('/api/admin/auth/password', requireStaff(), (req: AuthedRequest, res) => {
+  const db = getDb();
+  const { currentPassword, newPassword } = req.body || {};
+  if (!newPassword || String(newPassword).length < 8) {
+    res.status(400).json({ error: 'New password must be at least 8 characters.' });
+    return;
+  }
+  const staff = db.prepare('SELECT * FROM staff WHERE id = ?').get(req.staff!.id) as any;
+  if (!staff) {
+    res.status(404).json({ error: 'Staff account not found.' });
+    return;
+  }
+  if (process.env.NODE_ENV === 'production' && !verifyPassword(String(currentPassword || ''), staff.password_hash)) {
+    res.status(401).json({ error: 'Current password is incorrect.' });
+    return;
+  }
+  db.prepare('UPDATE staff SET password_hash = ? WHERE id = ?').run(hashPassword(String(newPassword)), staff.id);
+  logAudit(req.staff!.email, 'change_password', 'staff', staff.id, {});
+  res.json({ ok: true });
+});
+
+app.get('/api/admin/staff', requireStaff(), (_req, res) => {
+  const rows = getDb().prepare('SELECT * FROM staff ORDER BY created_at ASC').all();
+  res.json({ staff: rows.map(formatStaffProfile) });
+});
+
+app.post('/api/admin/staff', requireStaff(['owner']), (req: AuthedRequest, res) => {
+  const db = getDb();
+  const b = req.body || {};
+  const email = String(b.email || '').trim().toLowerCase();
+  if (!isValidEmail(email) || !b.full_name) {
+    res.status(400).json({ error: 'Valid full name and email are required.' });
+    return;
+  }
+  if (db.prepare('SELECT id FROM staff WHERE email = ?').get(email)) {
+    res.status(409).json({ error: 'A staff member with that email already exists.' });
+    return;
+  }
+  const id = 'staff-' + crypto.randomUUID().slice(0, 8);
+  const role = ['owner', 'coordinator', 'editor'].includes(b.role) ? b.role : 'editor';
+  const tempPassword = b.password ? String(b.password) : randomToken(10);
+  const nowIso = new Date().toISOString();
+  db.prepare(
+    `INSERT INTO staff (id, user_id, email, password_hash, role, full_name, display_name, permissions, active, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`
+  ).run(
+    id,
+    id,
+    email,
+    hashPassword(tempPassword),
+    role,
+    String(b.full_name).trim(),
+    String(b.full_name).trim().split(' ')[0],
+    JSON.stringify(Array.isArray(b.permissions) ? b.permissions : []),
+    nowIso
+  );
+  const created = db.prepare('SELECT * FROM staff WHERE id = ?').get(id);
+  logAudit(req.staff!.email, 'invite_staff', 'staff', id, { email, role });
+  res.status(201).json({ ok: true, member: formatStaffProfile(created) });
+});
+
+app.patch('/api/admin/staff/:id', requireStaff(['owner']), (req: AuthedRequest, res) => {
+  const db = getDb();
+  const id = String(req.params.id);
+  const existing = db.prepare('SELECT * FROM staff WHERE id = ?').get(id) as any;
+  if (!existing) {
+    res.status(404).json({ error: 'Staff member not found.' });
+    return;
+  }
+  const b = req.body || {};
+  db.prepare(
+    `UPDATE staff SET
+      full_name = COALESCE(?, full_name),
+      role = COALESCE(?, role),
+      active = COALESCE(?, active),
+      permissions = COALESCE(?, permissions),
+      job_title = COALESCE(?, job_title),
+      department = COALESCE(?, department)
+     WHERE id = ?`
+  ).run(
+    b.full_name !== undefined ? String(b.full_name) : null,
+    b.role && ['owner', 'coordinator', 'editor'].includes(b.role) ? b.role : null,
+    b.active !== undefined ? (b.active ? 1 : 0) : null,
+    b.permissions !== undefined ? JSON.stringify(b.permissions) : null,
+    b.job_title !== undefined ? String(b.job_title) : null,
+    b.department !== undefined ? String(b.department) : null,
+    id
+  );
+  const updated = db.prepare('SELECT * FROM staff WHERE id = ?').get(id);
+  logAudit(req.staff!.email, 'update_staff', 'staff', id, b);
+  res.json({ ok: true, member: formatStaffProfile(updated) });
+});
+
+app.delete('/api/admin/staff/:id', requireStaff(['owner']), (req: AuthedRequest, res) => {
+  const id = String(req.params.id);
+  if (id === req.staff!.id) {
+    res.status(400).json({ error: 'You cannot delete your own active account.' });
+    return;
+  }
+  getDb().prepare('DELETE FROM staff WHERE id = ?').run(id);
+  logAudit(req.staff!.email, 'delete_staff', 'staff', id, {});
+  res.json({ ok: true });
 });
 
 app.post('/api/admin/auth/logout', (req, res) => {
@@ -1087,36 +1270,64 @@ app.post('/api/admin/auth/logout', (req, res) => {
 
 app.get('/api/admin/overview', requireStaff(), (_req, res) => {
   const db = getDb();
+  const newInquiries = (db.prepare("SELECT COUNT(*) as c FROM inquiries WHERE status = 'new'").get() as any).c;
+  const totalInquiries = (db.prepare('SELECT COUNT(*) as c FROM inquiries').get() as any).c;
+  const pendingApplications = (db.prepare("SELECT COUNT(*) as c FROM applications WHERE status IN ('new', 'in_screening')").get() as any).c;
+  const newApplications = (db.prepare("SELECT COUNT(*) as c FROM applications WHERE status = 'new'").get() as any).c;
   const counts = {
     bookings: (db.prepare("SELECT COUNT(*) as c FROM bookings WHERE status IN ('confirmed', 'pending')").get() as any).c,
-    newLeads:
-      (db.prepare("SELECT COUNT(*) as c FROM inquiries WHERE status = 'new'").get() as any).c +
-      (db.prepare("SELECT COUNT(*) as c FROM applications WHERE status = 'new'").get() as any).c,
+    newLeads: newInquiries + newApplications,
+    newInquiries,
+    totalInquiries,
+    pendingApplications,
+    newApplications,
     pendingReviews: (db.prepare("SELECT COUNT(*) as c FROM reviews WHERE status = 'pending'").get() as any).c,
+    approvedReviews: (db.prepare("SELECT COUNT(*) as c FROM reviews WHERE status = 'approved'").get() as any).c,
     posts: (db.prepare('SELECT COUNT(*) as c FROM posts').get() as any).c,
+    publishedPosts: (db.prepare("SELECT COUNT(*) as c FROM posts WHERE status = 'published'").get() as any).c,
+    subscribers: (db.prepare("SELECT COUNT(*) as c FROM subscribers WHERE status != 'unsubscribed'").get() as any).c,
+    services: (db.prepare("SELECT COUNT(*) as c FROM services WHERE status = 'published'").get() as any).c,
   };
   const upcomingBookings = db
     .prepare(
-      `SELECT b.*, ct.name as type_name FROM bookings b
-       JOIN consultation_types ct ON ct.id = b.consultation_type_id
+      `SELECT b.*, ct.name as type_name, ct.duration_min FROM bookings b
+       LEFT JOIN consultation_types ct ON ct.id = b.consultation_type_id
        ORDER BY b.start_at ASC LIMIT 8`
     )
     .all();
+  const recentInquiries = db.prepare('SELECT * FROM inquiries ORDER BY created_at DESC LIMIT 5').all();
+  const recentApplications = db.prepare('SELECT * FROM applications ORDER BY created_at DESC LIMIT 5').all();
   const emails = db.prepare('SELECT * FROM email_outbox ORDER BY created_at DESC LIMIT 8').all();
-  res.json({ counts, upcomingBookings, emails });
+  res.json({ counts, upcomingBookings, recentInquiries, recentApplications, emails });
 });
 
 app.get('/api/admin/bookings', requireStaff(['owner', 'coordinator']), (_req, res) => {
   const db = getDb();
   const bookings = db
     .prepare(
-      `SELECT b.*, ct.name as type_name FROM bookings b
-       JOIN consultation_types ct ON ct.id = b.consultation_type_id
+      `SELECT b.*, ct.name as type_name, ct.duration_min as ct_duration_min, ct.price_minor as ct_price_minor, ct.currency as ct_currency,
+              s.full_name as staff_full_name
+       FROM bookings b
+       LEFT JOIN consultation_types ct ON ct.id = b.consultation_type_id
+       LEFT JOIN staff s ON s.id = b.staff_id
        ORDER BY b.start_at DESC`
     )
-    .all();
+    .all()
+    .map((b: any) => ({
+      ...b,
+      consultation_type: b.type_name
+        ? {
+            name: b.type_name,
+            duration_min: b.ct_duration_min || 30,
+            price_minor: b.ct_price_minor || 0,
+            currency: b.ct_currency || 'NGN',
+          }
+        : undefined,
+      assigned_staff: b.staff_full_name ? { full_name: b.staff_full_name } : undefined,
+    }));
   const consultationTypes = db.prepare('SELECT * FROM consultation_types ORDER BY sort ASC').all();
-  res.json({ bookings, consultationTypes });
+  const staff = db.prepare('SELECT id, full_name, role FROM staff WHERE active = 1 ORDER BY full_name ASC').all();
+  res.json({ bookings, consultationTypes, staff });
 });
 
 app.get('/api/admin/bookings/export', requireStaff(['owner', 'coordinator']), (_req, res) => {
@@ -1154,20 +1365,27 @@ app.post('/api/admin/bookings', requireStaff(['owner', 'coordinator']), (req: Au
   const endAt = new Date(startAt.getTime() + ct.duration_min * 60000);
   const id = crypto.randomUUID();
   const rawToken = randomToken(24);
+  const staffId = String(b.staff_id || req.staff!.id || 'staff-coord');
+  const status = ['pending', 'confirmed', 'completed', 'cancelled', 'no_show'].includes(b.status) ? b.status : 'confirmed';
   db.prepare(
-    `INSERT INTO bookings (id, consultation_type_id, staff_id, start_at, end_at, status, name, email, phone, country, audience, channel, token_hash, created_at)
-     VALUES (?, ?, 'staff-coord', ?, ?, 'confirmed', ?, ?, ?, ?, ?, ?, ?, ?)`
+    `INSERT INTO bookings (id, consultation_type_id, staff_id, start_at, end_at, status, name, email, phone, country, audience, channel, note, internal_notes, meeting_url, token_hash, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   ).run(
     id,
     ct.id,
+    staffId,
     startAt.toISOString(),
     endAt.toISOString(),
+    status,
     String(b.name),
     String(b.email),
     String(b.phone),
     String(b.country || 'Nigeria'),
     String(b.audience || 'Intended Parent'),
     String(b.channel || 'Google Meet'),
+    b.note ? String(b.note) : null,
+    b.internal_notes ? String(b.internal_notes) : null,
+    b.meeting_url ? String(b.meeting_url) : null,
     sha256Hex(rawToken),
     new Date().toISOString()
   );
@@ -1177,14 +1395,39 @@ app.post('/api/admin/bookings', requireStaff(['owner', 'coordinator']), (req: Au
 
 app.patch('/api/admin/bookings/:id', requireStaff(['owner', 'coordinator']), (req: AuthedRequest, res) => {
   const db = getDb();
-  const { status, meeting_url, internal_notes } = req.body || {};
-  db.prepare('UPDATE bookings SET status = ?, meeting_url = ?, internal_notes = ? WHERE id = ?').run(
-    status,
-    meeting_url || null,
-    internal_notes || null,
+  const existing = db.prepare('SELECT * FROM bookings WHERE id = ?').get(req.params.id) as any;
+  if (!existing) {
+    res.status(404).json({ error: 'Booking not found' });
+    return;
+  }
+  const b = req.body || {};
+  db.prepare(
+    `UPDATE bookings SET
+      status = COALESCE(?, status),
+      meeting_url = CASE WHEN ? THEN ? ELSE meeting_url END,
+      internal_notes = CASE WHEN ? THEN ? ELSE internal_notes END,
+      start_at = COALESCE(?, start_at),
+      end_at = COALESCE(?, end_at),
+      staff_id = COALESCE(?, staff_id)
+     WHERE id = ?`
+  ).run(
+    b.status !== undefined ? String(b.status) : null,
+    b.meeting_url !== undefined ? 1 : 0,
+    b.meeting_url ? String(b.meeting_url) : null,
+    b.internal_notes !== undefined ? 1 : 0,
+    b.internal_notes !== undefined ? String(b.internal_notes) : null,
+    b.start_at !== undefined ? String(b.start_at) : null,
+    b.end_at !== undefined ? String(b.end_at) : null,
+    b.staff_id !== undefined ? String(b.staff_id) : null,
     req.params.id
   );
-  logAudit(req.staff!.email, 'update', 'bookings', String(req.params.id), { status });
+  logAudit(req.staff!.email, 'update', 'bookings', String(req.params.id), b);
+  res.json({ ok: true });
+});
+
+app.delete('/api/admin/bookings/:id', requireStaff(['owner', 'coordinator']), (req: AuthedRequest, res) => {
+  getDb().prepare('DELETE FROM bookings WHERE id = ?').run(req.params.id);
+  logAudit(req.staff!.email, 'delete', 'bookings', String(req.params.id), {});
   res.json({ ok: true });
 });
 
@@ -1208,11 +1451,65 @@ app.post('/api/admin/bookings/:id/review-invite', requireStaff(['owner', 'coordi
 
 app.get('/api/admin/availability', requireStaff(['owner', 'coordinator']), (_req, res) => {
   const db = getDb();
+  const settings = getPublicSettings();
   res.json({
     rules: db.prepare('SELECT * FROM availability_rules ORDER BY weekday ASC').all(),
     exceptions: db.prepare('SELECT * FROM availability_exceptions ORDER BY date ASC').all(),
     consultationTypes: db.prepare('SELECT * FROM consultation_types ORDER BY sort ASC').all(),
+    settings: {
+      booking_min_notice_hours: Number(settings.booking_min_notice_hours || 12),
+      booking_horizon_days: Number(settings.booking_horizon_days || 60),
+      booking_slot_interval_min: Number(settings.booking_slot_interval_min || 30),
+      booking_daily_cap: Number(settings.booking_daily_cap || 8),
+    },
   });
+});
+
+app.put('/api/admin/availability', requireStaff(['owner', 'coordinator']), (req: AuthedRequest, res) => {
+  const db = getDb();
+  const { schedule, exceptions, settings } = req.body || {};
+  const tx = db.transaction(() => {
+    if (Array.isArray(schedule)) {
+      db.prepare('DELETE FROM availability_rules').run();
+      const insRule = db.prepare(
+        "INSERT INTO availability_rules (id, staff_id, weekday, start_time, end_time, timezone) VALUES (?, 'staff-coord', ?, ?, ?, ?)"
+      );
+      for (const day of schedule) {
+        if (day.enabled) {
+          insRule.run(
+            `rule-coord-${Number(day.weekday)}`,
+            Number(day.weekday),
+            String(day.startTime || '09:00'),
+            String(day.endTime || '17:00'),
+            'Africa/Lagos'
+          );
+        }
+      }
+    }
+    if (Array.isArray(exceptions)) {
+      db.prepare('DELETE FROM availability_exceptions').run();
+      const insEx = db.prepare(
+        'INSERT INTO availability_exceptions (id, date, is_blocked, note) VALUES (?, ?, 1, ?)'
+      );
+      for (const ex of exceptions) {
+        if (ex.date) {
+          insEx.run(ex.id || crypto.randomUUID(), String(ex.date), ex.note ? String(ex.note) : null);
+        }
+      }
+    }
+    if (settings && typeof settings === 'object') {
+      const insSetting = db.prepare('INSERT OR REPLACE INTO site_settings (key, value) VALUES (?, ?)');
+      for (const [k, v] of Object.entries(settings)) {
+        insSetting.run(k, JSON.stringify(v));
+      }
+    }
+  });
+  tx();
+  logAudit(req.staff!.email, 'update_availability_rules', 'availability_rules', null, {
+    daysEnabled: Array.isArray(schedule) ? schedule.filter((d: any) => d.enabled).length : undefined,
+    exceptionsCount: Array.isArray(exceptions) ? exceptions.length : undefined,
+  });
+  res.json({ ok: true });
 });
 
 app.post('/api/admin/availability/rules', requireStaff(['owner', 'coordinator']), (req: AuthedRequest, res) => {
@@ -1249,7 +1546,7 @@ app.delete('/api/admin/availability/exceptions/:id', requireStaff(['owner', 'coo
   res.json({ ok: true });
 });
 
-app.get('/api/admin/consultation-types', requireStaff(['owner', 'coordinator']), (_req, res) => {
+app.get('/api/admin/consultation-types', requireStaff(['owner', 'coordinator', 'editor']), (_req, res) => {
   const db = getDb();
   const types = db.prepare('SELECT * FROM consultation_types ORDER BY sort ASC, name ASC').all().map((t: any) => ({
     ...t,
@@ -1342,29 +1639,175 @@ app.delete('/api/admin/consultation-types/:id', requireStaff(['owner', 'coordina
 
 app.get('/api/admin/leads', requireStaff(['owner', 'coordinator']), (_req, res) => {
   const db = getDb();
-  res.json({
-    inquiries: db.prepare('SELECT * FROM inquiries ORDER BY created_at DESC').all(),
-    applications: db.prepare('SELECT * FROM applications ORDER BY created_at DESC').all(),
-  });
+  const staffRows = db.prepare('SELECT id, full_name FROM staff').all() as Array<{ id: string; full_name: string }>;
+  const staffMap = new Map(staffRows.map((s) => [s.id, s.full_name]));
+
+  const inquiries = db
+    .prepare('SELECT * FROM inquiries ORDER BY created_at DESC')
+    .all()
+    .map((inq: any) => ({
+      ...inq,
+      tags: safeJsonParse(inq.tags, []),
+      assigned_staff: inq.assigned_to && staffMap.has(inq.assigned_to) ? { full_name: staffMap.get(inq.assigned_to)! } : null,
+    }));
+
+  const applications = db
+    .prepare('SELECT * FROM applications ORDER BY created_at DESC')
+    .all()
+    .map((app: any) => ({
+      ...app,
+      answers: safeJsonParse(app.answers, {}),
+      screening_checklist: safeJsonParse(app.screening_checklist, {}),
+      tags: safeJsonParse(app.tags, []),
+      assigned_staff: app.assigned_to && staffMap.has(app.assigned_to) ? { full_name: staffMap.get(app.assigned_to)! } : null,
+    }));
+
+  res.json({ inquiries, applications, staff: staffRows });
+});
+
+app.post('/api/admin/inquiries', requireStaff(['owner', 'coordinator']), (req: AuthedRequest, res) => {
+  const db = getDb();
+  const b = req.body || {};
+  if (!b.name || !b.email || !b.message) {
+    res.status(400).json({ error: 'Name, email, and message are required.' });
+    return;
+  }
+  const id = crypto.randomUUID();
+  const nowIso = new Date().toISOString();
+  db.prepare(
+    `INSERT INTO inquiries (id, type, name, email, phone, country, preferred_region, source, message, status, assigned_to, notes, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+  ).run(
+    id,
+    String(b.type || 'Cost estimate'),
+    String(b.name).trim(),
+    String(b.email).trim().toLowerCase(),
+    b.phone ? String(b.phone).trim() : null,
+    b.country ? String(b.country).trim() : null,
+    b.preferred_region ? String(b.preferred_region).trim() : null,
+    String(b.source || 'Manual entry'),
+    String(b.message).trim(),
+    'new',
+    b.assigned_to ? String(b.assigned_to) : req.staff!.id,
+    b.notes ? String(b.notes) : 'Logged manually by coordinator.',
+    nowIso
+  );
+  logAudit(req.staff!.email, 'create_inquiry', 'inquiries', id, { name: b.name, type: b.type });
+  res.status(201).json({ ok: true, id });
+});
+
+app.post('/api/admin/applications', requireStaff(['owner', 'coordinator']), (req: AuthedRequest, res) => {
+  const db = getDb();
+  const b = req.body || {};
+  if (!b.name || !b.email) {
+    res.status(400).json({ error: 'Candidate name and email are required.' });
+    return;
+  }
+  const id = crypto.randomUUID();
+  const kind = b.kind === 'egg_donor' ? 'egg_donor' : 'surrogate';
+  const nowIso = new Date().toISOString();
+  db.prepare(
+    `INSERT INTO applications (id, kind, candidate_code, name, email, phone, age_range, country, city, answers, screening_checklist, status, assigned_to, notes, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+  ).run(
+    id,
+    kind,
+    b.candidate_code ? String(b.candidate_code).trim() : `ZZ-${kind === 'surrogate' ? 'S' : 'D'}-${Math.floor(100 + Math.random() * 900)}`,
+    String(b.name).trim(),
+    String(b.email).trim().toLowerCase(),
+    String(b.phone || '+234 000 000 0000').trim(),
+    String(b.age_range || '25-29'),
+    String(b.country || 'Nigeria').trim(),
+    String(b.city || 'Lagos').trim(),
+    JSON.stringify(b.answers || { source: b.source || 'Direct clinical outreach' }),
+    JSON.stringify(b.screening_checklist || { id_verified: true }),
+    'new',
+    b.assigned_to ? String(b.assigned_to) : req.staff!.id,
+    b.notes ? String(b.notes) : 'Manually registered via coordinator portal.',
+    nowIso
+  );
+  logAudit(req.staff!.email, 'register_candidate', 'applications', id, { name: b.name, kind });
+  res.status(201).json({ ok: true, id });
 });
 
 app.patch('/api/admin/leads/:kind/:id', requireStaff(['owner', 'coordinator']), (req: AuthedRequest, res) => {
   const db = getDb();
   const table = req.params.kind === 'applications' ? 'applications' : 'inquiries';
-  const { status, notes } = req.body || {};
-  if (status !== undefined) {
-    db.prepare(`UPDATE ${table} SET status = ? WHERE id = ?`).run(String(status), req.params.id);
+  const b = req.body || {};
+  if (b.status !== undefined) {
+    db.prepare(`UPDATE ${table} SET status = ? WHERE id = ?`).run(String(b.status), req.params.id);
   }
-  if (notes !== undefined) {
-    db.prepare(`UPDATE ${table} SET notes = ? WHERE id = ?`).run(String(notes), req.params.id);
+  if (b.notes !== undefined) {
+    db.prepare(`UPDATE ${table} SET notes = ? WHERE id = ?`).run(String(b.notes), req.params.id);
   }
-  logAudit(req.staff!.email, 'update', table, String(req.params.id), { status, notes });
+  if (b.assigned_to !== undefined) {
+    db.prepare(`UPDATE ${table} SET assigned_to = ? WHERE id = ?`).run(b.assigned_to ? String(b.assigned_to) : null, req.params.id);
+  }
+  if (table === 'applications' && b.screening_checklist !== undefined) {
+    db.prepare('UPDATE applications SET screening_checklist = ? WHERE id = ?').run(
+      JSON.stringify(b.screening_checklist),
+      req.params.id
+    );
+  }
+  if (table === 'applications' && b.candidate_code !== undefined) {
+    db.prepare('UPDATE applications SET candidate_code = ? WHERE id = ?').run(String(b.candidate_code), req.params.id);
+  }
+  logAudit(req.staff!.email, 'update', table, String(req.params.id), b);
+  res.json({ ok: true });
+});
+
+app.delete('/api/admin/leads/:kind/:id', requireStaff(['owner', 'coordinator']), (req: AuthedRequest, res) => {
+  const table = req.params.kind === 'applications' ? 'applications' : 'inquiries';
+  getDb().prepare(`DELETE FROM ${table} WHERE id = ?`).run(req.params.id);
+  logAudit(req.staff!.email, 'delete', table, String(req.params.id), {});
   res.json({ ok: true });
 });
 
 app.get('/api/admin/reviews', requireStaff(['owner', 'editor', 'coordinator']), (_req, res) => {
-  const reviews = getDb().prepare('SELECT * FROM reviews ORDER BY created_at DESC').all();
+  const reviews = getDb()
+    .prepare('SELECT * FROM reviews ORDER BY created_at DESC')
+    .all()
+    .map((r: any) => ({
+      ...r,
+      featured: Boolean(r.featured),
+      verified: Boolean(r.verified),
+    }));
   res.json({ reviews });
+});
+
+app.post('/api/admin/reviews', requireStaff(['owner', 'editor']), (req: AuthedRequest, res) => {
+  const db = getDb();
+  const b = req.body || {};
+  if (!b.display_name || !b.title || !b.body) {
+    res.status(400).json({ error: 'Display name, title, and body are required.' });
+    return;
+  }
+  const id = crypto.randomUUID();
+  const nowIso = new Date().toISOString();
+  const status = ['pending', 'approved', 'rejected', 'archived'].includes(b.status) ? b.status : 'approved';
+  const role = ['Intended Parent', 'Surrogate', 'Egg Donor'].includes(b.role) ? b.role : 'Intended Parent';
+  const source = ['public', 'token', 'legacy'].includes(b.source) ? b.source : 'legacy';
+  db.prepare(
+    `INSERT INTO reviews (id, display_name, role, rating, title, body, country, status, featured, verified, source, consent_publish, confirm_permission, created_at, approved_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 1, ?, ?)`
+  ).run(
+    id,
+    String(b.display_name).trim(),
+    role,
+    Math.min(5, Math.max(1, Number(b.rating || 5))),
+    String(b.title).trim(),
+    String(b.body).trim(),
+    b.country ? String(b.country).trim() : null,
+    status,
+    b.featured ? 1 : 0,
+    source === 'token' || b.verified ? 1 : 0,
+    source,
+    nowIso,
+    status === 'approved' ? nowIso : null
+  );
+  logAudit(req.staff!.email, 'add_review', 'reviews', id, { display_name: b.display_name, status });
+  rebuildPagesSafe();
+  res.status(201).json({ ok: true, id });
 });
 
 app.patch('/api/admin/reviews/:id', requireStaff(['owner', 'editor', 'coordinator']), (req: AuthedRequest, res) => {
@@ -1376,18 +1819,20 @@ app.patch('/api/admin/reviews/:id', requireStaff(['owner', 'editor', 'coordinato
     return;
   }
 
-  const { action, display_name, title, body, admin_reply } = req.body || {};
+  const { action, status, display_name, role, rating, country, title, body, admin_reply, featured } = req.body || {};
   const nowIso = new Date().toISOString();
 
-  if (action === 'approve') {
-    db.prepare("UPDATE reviews SET status = 'approved', approved_at = ? WHERE id = ?").run(nowIso, id);
-  } else if (action === 'reject') {
+  if (action === 'approve' || status === 'approved') {
+    db.prepare("UPDATE reviews SET status = 'approved', approved_at = COALESCE(approved_at, ?) WHERE id = ?").run(nowIso, id);
+  } else if (action === 'reject' || status === 'rejected') {
     db.prepare("UPDATE reviews SET status = 'rejected', featured = 0 WHERE id = ?").run(id);
+  } else if (status && ['pending', 'archived'].includes(status)) {
+    db.prepare('UPDATE reviews SET status = ? WHERE id = ?').run(status, id);
   } else if (action === 'toggle_feature') {
     db.prepare('UPDATE reviews SET featured = ? WHERE id = ?').run(existing.featured ? 0 : 1, id);
   } else if (action === 'confirm_perm') {
     db.prepare('UPDATE reviews SET confirm_permission = 1 WHERE id = ?').run(id);
-  } else if (action === 'edit') {
+  } else if (action === 'edit' || display_name !== undefined || title !== undefined || body !== undefined || admin_reply !== undefined) {
     db.prepare(
       'INSERT INTO review_edits (id, review_id, editor, before, after, created_at) VALUES (?, ?, ?, ?, ?, ?)'
     ).run(
@@ -1398,16 +1843,40 @@ app.patch('/api/admin/reviews/:id', requireStaff(['owner', 'editor', 'coordinato
       JSON.stringify({ display_name, title, body, admin_reply }),
       nowIso
     );
-    db.prepare('UPDATE reviews SET display_name = ?, title = ?, body = ?, admin_reply = ? WHERE id = ?').run(
-      String(display_name),
-      String(title),
-      String(body),
+    db.prepare(
+      `UPDATE reviews SET
+        display_name = COALESCE(?, display_name),
+        role = COALESCE(?, role),
+        rating = COALESCE(?, rating),
+        country = CASE WHEN ? THEN ? ELSE country END,
+        title = COALESCE(?, title),
+        body = COALESCE(?, body),
+        admin_reply = CASE WHEN ? THEN ? ELSE admin_reply END,
+        featured = COALESCE(?, featured)
+       WHERE id = ?`
+    ).run(
+      display_name !== undefined ? String(display_name) : null,
+      role !== undefined ? String(role) : null,
+      rating !== undefined ? Number(rating) : null,
+      country !== undefined ? 1 : 0,
+      country ? String(country) : null,
+      title !== undefined ? String(title) : null,
+      body !== undefined ? String(body) : null,
+      admin_reply !== undefined ? 1 : 0,
       admin_reply ? String(admin_reply) : null,
+      featured !== undefined ? (featured ? 1 : 0) : null,
       id
     );
   }
 
-  logAudit(req.staff!.email, `review_${action}`, 'reviews', id, {});
+  logAudit(req.staff!.email, `review_${action || status || 'edit'}`, 'reviews', id, {});
+  rebuildPagesSafe();
+  res.json({ ok: true });
+});
+
+app.delete('/api/admin/reviews/:id', requireStaff(['owner', 'editor']), (req: AuthedRequest, res) => {
+  getDb().prepare('DELETE FROM reviews WHERE id = ?').run(req.params.id);
+  logAudit(req.staff!.email, 'delete_review', 'reviews', String(req.params.id), {});
   rebuildPagesSafe();
   res.json({ ok: true });
 });
@@ -1418,16 +1887,23 @@ app.patch('/api/admin/reviews/:id', requireStaff(['owner', 'editor', 'coordinato
 
 app.get('/api/admin/services', requireStaff(['owner', 'editor', 'coordinator']), (_req, res) => {
   const db = getDb();
+  const faqRows = db.prepare('SELECT assignments FROM faqs').all() as Array<{ assignments?: string }>;
   const services = db
     .prepare('SELECT * FROM services ORDER BY sort_order ASC, created_at DESC')
     .all()
-    .map((s: any) => ({
-      ...s,
-      featured: Boolean(s.featured),
-      show_price: Boolean(s.show_price),
-      seo: typeof s.seo === 'string' ? JSON.parse(s.seo || '{}') : s.seo || {},
-      faqs_count: 0,
-    }));
+    .map((s: any) => {
+      const count = faqRows.filter((f) => {
+        const list = safeJsonParse<string[]>(f.assignments, []);
+        return list.includes(`service:${s.slug}`) || list.includes(s.slug);
+      }).length;
+      return {
+        ...s,
+        featured: Boolean(s.featured),
+        show_price: Boolean(s.show_price),
+        seo: typeof s.seo === 'string' ? JSON.parse(s.seo || '{}') : s.seo || {},
+        faqs_count: count,
+      };
+    });
   res.json({ services });
 });
 
@@ -1706,19 +2182,29 @@ app.delete('/api/admin/categories/:id', requireStaff(['owner', 'editor']), (req:
 });
 
 app.get('/api/admin/faqs', requireStaff(['owner', 'editor']), (_req, res) => {
-  res.json({ faqs: getDb().prepare('SELECT * FROM faqs ORDER BY sort ASC').all() });
+  const rows = getDb()
+    .prepare('SELECT * FROM faqs ORDER BY sort ASC')
+    .all()
+    .map((f: any) => ({
+      ...f,
+      assignments: safeJsonParse<string[]>(f.assignments, []),
+    }));
+  res.json({ faqs: rows });
 });
 
 app.post('/api/admin/faqs', requireStaff(['owner', 'editor']), (req: AuthedRequest, res) => {
   const db = getDb();
-  let { audience, question, answer, show_on_home } = req.body || {};
+  let { audience, question, answer, show_on_home, published, assignments } = req.body || {};
   const allowedAudiences = ['Intended Parents', 'Surrogates', 'Donors', 'Legal and Costs'];
   const safeAudience = allowedAudiences.includes(audience) ? audience : 'Intended Parents';
   const maxSort = (db.prepare('SELECT COALESCE(MAX(sort), 0) as m FROM faqs').get() as any).m;
   const id = crypto.randomUUID();
+  const safeAssignments = Array.isArray(assignments) ? assignments.map(String) : [];
+  const isHome = show_on_home || safeAssignments.includes('home') ? 1 : 0;
+  const isPub = published === 0 || published === false ? 0 : 1;
   db.prepare(
-    'INSERT INTO faqs (id, audience, question, answer, sort, show_on_home, published) VALUES (?, ?, ?, ?, ?, ?, 1)'
-  ).run(id, safeAudience, String(question || ''), String(answer || ''), maxSort + 1, show_on_home ? 1 : 0);
+    'INSERT INTO faqs (id, audience, question, answer, sort, show_on_home, published, assignments) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+  ).run(id, safeAudience, String(question || ''), String(answer || ''), maxSort + 1, isHome, isPub, JSON.stringify(safeAssignments));
   logAudit(req.staff!.email, 'create', 'faqs', id, { question });
   rebuildPagesSafe();
   res.status(201).json({ ok: true, id });
@@ -1735,6 +2221,15 @@ app.patch('/api/admin/faqs/:id', requireStaff(['owner', 'editor']), (req: Authed
   if (b.toggleHome) {
     db.prepare('UPDATE faqs SET show_on_home = ? WHERE id = ?').run(cur.show_on_home ? 0 : 1, req.params.id);
   } else {
+    const allowedAudiences = ['Intended Parents', 'Surrogates', 'Donors', 'Legal and Costs'];
+    const safeAud = b.audience !== undefined && allowedAudiences.includes(b.audience) ? b.audience : null;
+    const safeAssign = Array.isArray(b.assignments) ? JSON.stringify(b.assignments.map(String)) : null;
+    const nextHome =
+      Array.isArray(b.assignments) && b.assignments.includes('home')
+        ? 1
+        : b.show_on_home !== undefined
+          ? (b.show_on_home ? 1 : 0)
+          : null;
     db.prepare(
       `UPDATE faqs SET
         question = COALESCE(?, question),
@@ -1742,15 +2237,17 @@ app.patch('/api/admin/faqs/:id', requireStaff(['owner', 'editor']), (req: Authed
         audience = COALESCE(?, audience),
         show_on_home = COALESCE(?, show_on_home),
         published = COALESCE(?, published),
-        sort = COALESCE(?, sort)
+        sort = COALESCE(?, sort),
+        assignments = COALESCE(?, assignments)
        WHERE id = ?`
     ).run(
       b.question !== undefined ? String(b.question) : null,
       b.answer !== undefined ? String(b.answer) : null,
-      b.audience !== undefined ? String(b.audience) : null,
-      b.show_on_home !== undefined ? (b.show_on_home ? 1 : 0) : null,
+      safeAud,
+      nextHome,
       b.published !== undefined ? (b.published ? 1 : 0) : null,
       b.sort !== undefined ? Number(b.sort) : null,
+      safeAssign,
       req.params.id
     );
   }
@@ -1765,11 +2262,11 @@ app.delete('/api/admin/faqs/:id', requireStaff(['owner', 'editor']), (req, res) 
   res.json({ ok: true });
 });
 
-app.get('/api/admin/subscribers', requireStaff(['owner']), (_req, res) => {
+app.get('/api/admin/subscribers', requireStaff(['owner', 'coordinator']), (_req, res) => {
   res.json({ subscribers: getDb().prepare('SELECT * FROM subscribers ORDER BY created_at DESC').all() });
 });
 
-app.get('/api/admin/subscribers/export', requireStaff(['owner']), (_req, res) => {
+app.get('/api/admin/subscribers/export', requireStaff(['owner', 'coordinator']), (_req, res) => {
   const rows = getDb().prepare('SELECT email, name, status, created_at FROM subscribers').all() as any[];
   const csv =
     'email,name,status,created_at\n' +
@@ -1779,10 +2276,38 @@ app.get('/api/admin/subscribers/export', requireStaff(['owner']), (_req, res) =>
   res.send(csv);
 });
 
-app.patch('/api/admin/subscribers/:id', requireStaff(['owner']), (req, res) => {
+app.patch('/api/admin/subscribers/:id', requireStaff(['owner', 'coordinator']), (req: AuthedRequest, res) => {
+  const b = req.body || {};
+  const nextStatus = ['pending', 'confirmed', 'unsubscribed'].includes(b.status) ? b.status : 'unsubscribed';
   getDb()
-    .prepare("UPDATE subscribers SET status = 'unsubscribed', unsubscribed_at = ? WHERE id = ?")
-    .run(new Date().toISOString(), req.params.id);
+    .prepare('UPDATE subscribers SET status = ?, unsubscribed_at = ? WHERE id = ?')
+    .run(nextStatus, nextStatus === 'unsubscribed' ? new Date().toISOString() : null, req.params.id);
+  logAudit(req.staff!.email, 'update_subscriber', 'subscribers', String(req.params.id), { status: nextStatus });
+  res.json({ ok: true });
+});
+
+app.post('/api/admin/subscribers/:id/resend', requireStaff(['owner', 'coordinator']), (req: AuthedRequest, res) => {
+  const db = getDb();
+  const sub = db.prepare('SELECT * FROM subscribers WHERE id = ?').get(req.params.id) as any;
+  if (!sub) {
+    res.status(404).json({ error: 'Subscriber not found' });
+    return;
+  }
+  const confirmToken = randomToken(16);
+  db.prepare('UPDATE subscribers SET confirm_token_hash = ? WHERE id = ?').run(sha256Hex(confirmToken), sub.id);
+  const baseUrl = process.env.APP_URL || 'http://localhost:3000';
+  queueEmail(
+    sub.email,
+    'Confirm your Zizo updates subscription',
+    `Please confirm your subscription: ${baseUrl}/api/newsletter/confirm?token=${confirmToken}`
+  );
+  logAudit(req.staff!.email, 'resend_subscriber_confirm', 'subscribers', sub.id, {});
+  res.json({ ok: true });
+});
+
+app.delete('/api/admin/subscribers/:id', requireStaff(['owner']), (req: AuthedRequest, res) => {
+  getDb().prepare('DELETE FROM subscribers WHERE id = ?').run(req.params.id);
+  logAudit(req.staff!.email, 'delete_subscriber', 'subscribers', String(req.params.id), {});
   res.json({ ok: true });
 });
 
@@ -1806,7 +2331,26 @@ app.patch('/api/admin/settings', requireStaff(['owner']), (req: AuthedRequest, r
 });
 
 app.get('/api/admin/audit', requireStaff(['owner']), (_req, res) => {
-  res.json({ logs: getDb().prepare('SELECT * FROM audit_log ORDER BY created_at DESC LIMIT 100').all() });
+  const logs = getDb()
+    .prepare('SELECT * FROM audit_log ORDER BY created_at DESC LIMIT 200')
+    .all()
+    .map((l: any) => ({
+      ...l,
+      diff: safeJsonParse(l.diff, l.diff),
+    }));
+  res.json({ logs });
+});
+
+app.post('/api/admin/audit', requireStaff(), (req: AuthedRequest, res) => {
+  const b = req.body || {};
+  logAudit(
+    req.staff!.email,
+    String(b.action || 'UI_ACTION'),
+    String(b.table_name || 'admin'),
+    b.record_id ? String(b.record_id) : null,
+    b.diff && typeof b.diff === 'object' ? b.diff : {}
+  );
+  res.status(201).json({ ok: true });
 });
 
 // --- Integration & Payment Settings APIs ---

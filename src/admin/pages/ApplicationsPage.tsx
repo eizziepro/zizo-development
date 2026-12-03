@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import type { ColumnDef } from '@tanstack/react-table';
 import { PageHeader } from '../components/untitledui/PageHeader';
 import { DataTable } from '../components/common/DataTable';
@@ -15,15 +15,9 @@ import { Select } from '../components/untitledui/Select';
 import { Textarea } from '../components/untitledui/Textarea';
 import { ConfirmModal } from '../components/common/ConfirmModal';
 import { useNotifications } from '../context/NotificationContext';
-import { useAuditLog } from '../hooks/useAuditLog';
+import { adminFetch } from '../lib/api';
 import { Plus } from '@untitledui/icons';
 import type { Application, ApplicationStatus, ApplicationKind } from '../types';
-
-const STAFF_COORDINATORS = [
-  { id: '1', name: 'Chizaram Ata' },
-  { id: '2', name: 'Amara Okafor' },
-  { id: '3', name: 'Babatunde Adeyemi' },
-];
 
 const DEFAULT_SCREENING_CHECKLIST = [
   { id: 'id_verified', label: 'Identity & Age verification completed' },
@@ -33,93 +27,35 @@ const DEFAULT_SCREENING_CHECKLIST = [
   { id: 'legal_counsel', label: 'Surrogacy / Donation agreement orientation conducted' },
 ];
 
-const INITIAL_APPLICATIONS: Application[] = [
-  {
-    id: 'app-1',
-    kind: 'surrogate',
-    candidate_code: 'ZZ-S-101',
-    name: 'Faith M.',
-    email: 'faith.m@example.com',
-    phone: '+2348123456789',
-    avatar_url: 'https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?auto=format&fit=crop&w=160&q=80',
-    age_range: '26 - 30',
-    country: 'Nigeria',
-    city: 'Lagos',
-    screening_checklist: { id_verified: true, interview_completed: true },
-    answers: {
-      has_given_birth: 'Yes (2 healthy deliveries)',
-      marital_status: 'Married',
-      support_network: 'Husband and sister fully supportive',
-      non_smoker: 'Yes',
-      motivation: 'Desire to help an intended mother hold her baby and support family financial security.',
-    },
-    status: 'new',
-    assigned_to: '2',
-    assigned_staff: { full_name: 'Amara Okafor' },
-    notes: 'Initial questionnaire verified. Ready for coordinator introductory call.',
-    created_at: '2026-11-18T00:15:00Z',
-  },
-  {
-    id: 'app-2',
-    kind: 'egg_donor',
-    candidate_code: 'ZZ-D-204',
-    name: 'Kemi B.',
-    email: 'kemi.b@example.com',
-    phone: '+2348056781234',
-    avatar_url: 'https://images.unsplash.com/photo-1531746020798-e6953c6e8e04?auto=format&fit=crop&w=160&q=80',
-    age_range: '21 - 25',
-    country: 'Nigeria',
-    city: 'Ibadan',
-    screening_checklist: { id_verified: true, interview_completed: true, medical_clearance: true },
-    answers: {
-      education: 'University Graduate (B.Sc Microbiology)',
-      blood_group: 'O Positive',
-      height: '5 ft 7 in',
-      genetic_history: 'No known hereditary conditions',
-      motivation: 'Assisting families in need while completing post-graduate education.',
-    },
-    status: 'in_screening',
-    assigned_to: '2',
-    assigned_staff: { full_name: 'Amara Okafor' },
-    notes: 'Screening call completed. Waiting for clinic profile verification.',
-    created_at: '2026-11-17T15:20:00Z',
-  },
-  {
-    id: 'app-3',
-    kind: 'surrogate',
-    candidate_code: 'ZZ-S-103',
-    name: 'Ngozi D.',
-    email: 'ngozi.d@example.com',
-    phone: '+2348077665544',
-    avatar_url: 'https://images.unsplash.com/photo-1589156280159-27698a70f29e?auto=format&fit=crop&w=160&q=80',
-    age_range: '31 - 35',
-    country: 'Nigeria',
-    city: 'Enugu',
-    screening_checklist: { id_verified: true, interview_completed: true, medical_clearance: true, psychological_eval: true, legal_counsel: true },
-    answers: {
-      has_given_birth: 'Yes (1 delivery)',
-      marital_status: 'Single',
-      support_network: 'Mother and brother',
-      non_smoker: 'Yes',
-      motivation: 'Helping childless couples achieve parenthood.',
-    },
-    status: 'approved',
-    assigned_to: '1',
-    assigned_staff: { full_name: 'Chizaram Ata' },
-    notes: 'Approved for matching database.',
-    created_at: '2026-11-10T11:00:00Z',
-  },
-];
-
 export const ApplicationsPage: React.FC = () => {
   const { toast } = useNotifications();
-  const { logAction } = useAuditLog();
 
-  const [applications, setApplications] = useState<Application[]>(INITIAL_APPLICATIONS);
+  const [applications, setApplications] = useState<Application[]>([]);
+  const [coordinators, setCoordinators] = useState<Array<{ id: string; full_name: string }>>([]);
+  const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<'all' | 'surrogate' | 'egg_donor'>('all');
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [selectedApp, setSelectedApp] = useState<Application | null>(null);
   const [appToDelete, setAppToDelete] = useState<Application | null>(null);
+
+  const fetchApplications = useCallback(async () => {
+    try {
+      const data = await adminFetch<{
+        applications: Application[];
+        staff?: Array<{ id: string; full_name: string }>;
+      }>('/api/admin/leads');
+      setApplications(data.applications || []);
+      if (data.staff) setCoordinators(data.staff);
+    } catch {
+      toast('Load Failed', 'Could not load applications from database.', 'error');
+    } finally {
+      setLoading(false);
+    }
+  }, [toast]);
+
+  useEffect(() => {
+    fetchApplications();
+  }, [fetchApplications]);
 
   // Register Candidate state
   const [isRegisterModalOpen, setIsRegisterModalOpen] = useState(false);
@@ -132,84 +68,84 @@ export const ApplicationsPage: React.FC = () => {
   const [regCity, setRegCity] = useState('Lagos');
   const [regCountry, setRegCountry] = useState('Nigeria');
   const [regSource, setRegSource] = useState('Direct clinical outreach');
-  const [regCoordinator, setRegCoordinator] = useState('2');
+  const [regCoordinator, setRegCoordinator] = useState('');
   const [regNotes, setRegNotes] = useState('');
 
-  const handleRegisterCandidate = (e: React.FormEvent) => {
+  const handleRegisterCandidate = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!regName.trim() || !regEmail.trim()) return;
 
-    const assignedStaff = STAFF_COORDINATORS.find((s) => s.id === regCoordinator);
-    const newApp: Application = {
-      id: `app-${Date.now()}`,
-      kind: regKind,
-      candidate_code: regCode.trim() || `ZZ-${regKind === 'surrogate' ? 'S' : 'D'}-${Math.floor(100 + Math.random() * 900)}`,
-      name: regName.trim(),
-      email: regEmail.trim(),
-      phone: regPhone.trim() || '+234 800 000 0000',
-      age_range: regAgeRange,
-      city: regCity.trim() || 'Lagos',
-      country: regCountry.trim() || 'Nigeria',
-      status: 'new',
-      assigned_to: regCoordinator,
-      assigned_staff: assignedStaff ? { full_name: assignedStaff.name } : null,
-      notes: regNotes.trim() || 'Manually registered via coordinator portal.',
-      source: regSource,
-      answers: {
-        motivation: 'Candidate registered through clinical coordinator intake.',
-        screening_mode: 'In-person / Clinical review',
-      },
-      screening_checklist: { id_verified: true },
-      created_at: new Date().toISOString(),
-    };
-
-    setApplications((prev) => [newApp, ...prev]);
-    logAction({
-      action: 'REGISTER_CANDIDATE',
-      tableName: 'applications',
-      recordId: newApp.id,
-      diff: { name: newApp.name, kind: newApp.kind, code: newApp.candidate_code },
-    });
-    toast('Candidate Registered', `${newApp.name} (${newApp.candidate_code}) added to candidate roster.`, 'success');
-    setIsRegisterModalOpen(false);
-    setRegName('');
-    setRegEmail('');
-    setRegPhone('');
-    setRegNotes('');
-    setRegCode(`ZZ-${regKind === 'surrogate' ? 'S' : 'D'}-${Math.floor(100 + Math.random() * 900)}`);
+    const code = regCode.trim() || `ZZ-${regKind === 'surrogate' ? 'S' : 'D'}-${Math.floor(100 + Math.random() * 900)}`;
+    try {
+      await adminFetch('/api/admin/applications', {
+        method: 'POST',
+        body: JSON.stringify({
+          kind: regKind,
+          candidate_code: code,
+          name: regName.trim(),
+          email: regEmail.trim(),
+          phone: regPhone.trim() || '+234 800 000 0000',
+          age_range: regAgeRange,
+          city: regCity.trim() || 'Lagos',
+          country: regCountry.trim() || 'Nigeria',
+          assigned_to: regCoordinator || undefined,
+          notes: regNotes.trim() || 'Manually registered via coordinator portal.',
+          source: regSource,
+          answers: {
+            motivation: 'Candidate registered through clinical coordinator intake.',
+            screening_mode: 'In-person / Clinical review',
+          },
+          screening_checklist: { id_verified: true },
+        }),
+      });
+      toast('Candidate Registered', `${regName.trim()} (${code}) saved to database.`, 'success');
+      setIsRegisterModalOpen(false);
+      setRegName('');
+      setRegEmail('');
+      setRegPhone('');
+      setRegNotes('');
+      setRegCode(`ZZ-${regKind === 'surrogate' ? 'S' : 'D'}-${Math.floor(100 + Math.random() * 900)}`);
+      fetchApplications();
+    } catch (err: any) {
+      toast('Save Failed', err.message || 'Could not register candidate.', 'error');
+    }
   };
 
-  // Filter applications by kind and status
+  const patchApplication = async (id: string, updates: Record<string, any>) => {
+    await adminFetch(`/api/admin/leads/applications/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(updates),
+    });
+  };
+
   const filteredApps = applications.filter((app) => {
     if (activeTab !== 'all' && app.kind !== activeTab) return false;
     if (statusFilter !== 'all' && app.status !== statusFilter) return false;
     return true;
   });
 
-  const handleStatusChange = (id: string, status: ApplicationStatus) => {
-    setApplications((prev) =>
-      prev.map((a) => (a.id === id ? { ...a, status } : a))
-    );
-    setSelectedApp(null);
-    logAction({
-      action: 'UPDATE_APPLICATION_STATUS',
-      tableName: 'applications',
-      recordId: id,
-      diff: { status },
-    });
-    toast('Application Updated', `Status changed to ${status.replace('_', ' ')}.`, 'success');
+  const handleStatusChange = async (id: string, status: ApplicationStatus) => {
+    try {
+      await patchApplication(id, { status });
+      setApplications((prev) => prev.map((a) => (a.id === id ? { ...a, status } : a)));
+      setSelectedApp(null);
+      toast('Application Updated', `Status changed to ${status.replace('_', ' ')}.`, 'success');
+    } catch {
+      toast('Update Failed', 'Could not update application status.', 'error');
+    }
   };
 
-  const handleDelete = () => {
+  const handleDelete = async () => {
     if (!appToDelete) return;
-    setApplications((prev) => prev.filter((a) => a.id !== appToDelete.id));
-    logAction({
-      action: 'DELETE_APPLICATION',
-      tableName: 'applications',
-      recordId: appToDelete.id,
-    });
-    toast('Deleted', 'Application record deleted.', 'info');
-    setAppToDelete(null);
+    try {
+      await adminFetch(`/api/admin/leads/applications/${appToDelete.id}`, { method: 'DELETE' });
+      setApplications((prev) => prev.filter((a) => a.id !== appToDelete.id));
+      toast('Deleted', 'Application record deleted from database.', 'info');
+    } catch {
+      toast('Delete Failed', 'Could not delete application.', 'error');
+    } finally {
+      setAppToDelete(null);
+    }
   };
 
   const columns = React.useMemo<ColumnDef<Application>[]>(
@@ -411,6 +347,7 @@ export const ApplicationsPage: React.FC = () => {
       <DataTable
         data={filteredApps}
         columns={columns}
+        isLoading={loading}
         searchPlaceholder="Search applicants by location, age, answers..."
         onRowClick={(row) => setSelectedApp(row)}
         emptyState={{
@@ -456,29 +393,35 @@ export const ApplicationsPage: React.FC = () => {
               <div className="flex items-center justify-between pt-2 border-t border-[#E1E0DD]">
                 <span className="text-xs text-[#5D5E5F]">Assigned Coordinator</span>
                 <select
-                  value={selectedApp.assigned_to || '2'}
-                  onChange={(e) => {
+                  value={selectedApp.assigned_to || ''}
+                  onChange={async (e) => {
                     const nextId = e.target.value;
-                    const nextStaff = STAFF_COORDINATORS.find((s) => s.id === nextId);
-                    setApplications((prev) =>
-                      prev.map((a) =>
-                        a.id === selectedApp.id
-                          ? { ...a, assigned_to: nextId, assigned_staff: nextStaff ? { full_name: nextStaff.name } : null }
-                          : a
-                      )
-                    );
-                    setSelectedApp((prev) =>
-                      prev
-                        ? { ...prev, assigned_to: nextId, assigned_staff: nextStaff ? { full_name: nextStaff.name } : null }
-                        : null
-                    );
-                    toast('Coordinator Assigned', `Assigned to ${nextStaff?.name}.`, 'success');
+                    const nextStaff = coordinators.find((s) => s.id === nextId);
+                    try {
+                      await patchApplication(selectedApp.id, { assigned_to: nextId || null });
+                      setApplications((prev) =>
+                        prev.map((a) =>
+                          a.id === selectedApp.id
+                            ? { ...a, assigned_to: nextId, assigned_staff: nextStaff ? { full_name: nextStaff.full_name } : null }
+                            : a
+                        )
+                      );
+                      setSelectedApp((prev) =>
+                        prev
+                          ? { ...prev, assigned_to: nextId, assigned_staff: nextStaff ? { full_name: nextStaff.full_name } : null }
+                          : null
+                      );
+                      toast('Coordinator Assigned', `Assigned to ${nextStaff?.full_name || 'Unassigned'}.`, 'success');
+                    } catch {
+                      toast('Update Failed', 'Could not assign coordinator.', 'error');
+                    }
                   }}
                   className="rounded border border-[#E1E0DD] bg-white px-2 py-1 text-xs text-[#17191A] font-medium focus:ring-1 focus:ring-[#17645F] cursor-pointer"
                 >
-                  {STAFF_COORDINATORS.map((s) => (
+                  <option value="">Unassigned</option>
+                  {coordinators.map((s) => (
                     <option key={s.id} value={s.id}>
-                      {s.name}
+                      {s.full_name}
                     </option>
                   ))}
                 </select>
@@ -529,18 +472,23 @@ export const ApplicationsPage: React.FC = () => {
                       <input
                         type="checkbox"
                         checked={isChecked}
-                        onChange={() => {
+                        onChange={async () => {
                           const nextChecklist = {
                             ...(selectedApp.screening_checklist || {}),
                             [step.id]: !isChecked,
                           };
-                          setApplications((prev) =>
-                            prev.map((a) =>
-                              a.id === selectedApp.id ? { ...a, screening_checklist: nextChecklist } : a
-                            )
-                          );
-                          setSelectedApp((prev) => (prev ? { ...prev, screening_checklist: nextChecklist } : null));
-                          toast('Screening Step Updated', step.label, 'info');
+                          try {
+                            await patchApplication(selectedApp.id, { screening_checklist: nextChecklist });
+                            setApplications((prev) =>
+                              prev.map((a) =>
+                                a.id === selectedApp.id ? { ...a, screening_checklist: nextChecklist } : a
+                              )
+                            );
+                            setSelectedApp((prev) => (prev ? { ...prev, screening_checklist: nextChecklist } : null));
+                            toast('Screening Step Updated', step.label, 'info');
+                          } catch {
+                            toast('Save Failed', 'Could not update screening step.', 'error');
+                          }
                         }}
                         className="w-4 h-4 accent-[#17645F] cursor-pointer shrink-0"
                       />
@@ -578,10 +526,15 @@ export const ApplicationsPage: React.FC = () => {
                 value={selectedApp.notes || ''}
                 onChange={(e) => {
                   const val = e.target.value;
-                  setSelectedApp((prev) => prev ? { ...prev, notes: val } : null);
+                  setSelectedApp((prev) => (prev ? { ...prev, notes: val } : null));
                   setApplications((prev) =>
                     prev.map((a) => (a.id === selectedApp.id ? { ...a, notes: val } : a))
                   );
+                }}
+                onBlur={() => {
+                  patchApplication(selectedApp.id, { notes: selectedApp.notes || '' })
+                    .then(() => toast('Notes Saved', 'Clinical notes updated.', 'info'))
+                    .catch(() => toast('Save Failed', 'Could not save notes.', 'error'));
                 }}
                 placeholder="Log screening call feedback or coordinator updates..."
               />
@@ -720,10 +673,13 @@ export const ApplicationsPage: React.FC = () => {
             label="Assigned Lead Coordinator"
             value={regCoordinator}
             onChange={(e) => setRegCoordinator(e.target.value)}
-            options={STAFF_COORDINATORS.map((s) => ({
-              value: s.id,
-              label: s.name,
-            }))}
+            options={[
+              { value: '', label: 'Auto-assign to current user' },
+              ...coordinators.map((s) => ({
+                value: s.id,
+                label: s.full_name,
+              })),
+            ]}
           />
 
           <Textarea

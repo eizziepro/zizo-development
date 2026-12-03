@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useNotifications } from '../../context/NotificationContext';
-import { useAuditLog } from '../../hooks/useAuditLog';
+import { adminFetch } from '../../lib/api';
 import { Input } from '../../components/untitledui/Input';
 import { Select } from '../../components/untitledui/Select';
 import { Toggle } from '../../components/untitledui/Toggle';
@@ -28,25 +28,69 @@ const DEFAULT_SCHEDULE: DaySchedule[] = [
 
 export const AvailabilityTab: React.FC = () => {
   const { toast } = useNotifications();
-  const { logAction } = useAuditLog();
 
   const [schedule, setSchedule] = useState<DaySchedule[]>(DEFAULT_SCHEDULE);
   const [timezone] = useState('Africa/Lagos');
-  const [minNoticeHours, setMinNoticeHours] = useState('24');
-  const [horizonDays, setHorizonDays] = useState('30');
+  const [minNoticeHours, setMinNoticeHours] = useState('12');
+  const [horizonDays, setHorizonDays] = useState('60');
   const [slotIntervalMin, setSlotIntervalMin] = useState('30');
   const [dailyCap, setDailyCap] = useState('8');
 
   // Exceptions list (blocked dates)
-  const [exceptions, setExceptions] = useState<Array<{ id: string; date: string; note: string }>>([
-    { id: '1', date: '2026-12-25', note: 'Christmas Day' },
-    { id: '2', date: '2026-12-26', note: 'Boxing Day' },
-    { id: '3', date: '2027-01-01', note: 'New Year Day' },
-  ]);
+  const [exceptions, setExceptions] = useState<Array<{ id: string; date: string; note: string }>>([]);
   const [newExceptionDate, setNewExceptionDate] = useState('');
   const [newExceptionNote, setNewExceptionNote] = useState('');
 
   const [isSaving, setIsSaving] = useState(false);
+
+  useEffect(() => {
+    let mounted = true;
+    (async () => {
+      try {
+        const data = await adminFetch<{
+          rules: Array<{ weekday: number; start_time: string; end_time: string }>;
+          exceptions: Array<{ id: string; date: string; note?: string | null }>;
+          settings: {
+            booking_min_notice_hours?: number;
+            booking_horizon_days?: number;
+            booking_slot_interval_min?: number;
+            booking_daily_cap?: number;
+          };
+        }>('/api/admin/availability');
+        if (!mounted) return;
+        if (Array.isArray(data.rules) && data.rules.length > 0) {
+          setSchedule(
+            DEFAULT_SCHEDULE.map((day) => {
+              const found = data.rules.find((r) => Number(r.weekday) === day.weekday);
+              return found
+                ? { ...day, enabled: true, startTime: found.start_time, endTime: found.end_time }
+                : { ...day, enabled: false };
+            })
+          );
+        }
+        if (Array.isArray(data.exceptions)) {
+          setExceptions(
+            data.exceptions.map((ex) => ({
+              id: ex.id,
+              date: ex.date,
+              note: ex.note || 'Clinic Holiday',
+            }))
+          );
+        }
+        if (data.settings) {
+          if (data.settings.booking_min_notice_hours != null) setMinNoticeHours(String(data.settings.booking_min_notice_hours));
+          if (data.settings.booking_horizon_days != null) setHorizonDays(String(data.settings.booking_horizon_days));
+          if (data.settings.booking_slot_interval_min != null) setSlotIntervalMin(String(data.settings.booking_slot_interval_min));
+          if (data.settings.booking_daily_cap != null) setDailyCap(String(data.settings.booking_daily_cap));
+        }
+      } catch {
+        toast('Load Failed', 'Could not load availability rules from database.', 'error');
+      }
+    })();
+    return () => {
+      mounted = false;
+    };
+  }, [toast]);
 
   const handleDayToggle = (weekday: number, enabled: boolean) => {
     setSchedule((prev) =>
@@ -78,12 +122,21 @@ export const AvailabilityTab: React.FC = () => {
     e.preventDefault();
     setIsSaving(true);
     try {
-      await logAction({
-        action: 'UPDATE_AVAILABILITY_RULES',
-        tableName: 'availability_rules',
-        diff: { timezone, minNoticeHours, horizonDays, schedule, exceptions },
+      await adminFetch('/api/admin/availability', {
+        method: 'PUT',
+        body: JSON.stringify({
+          timezone,
+          schedule,
+          exceptions,
+          settings: {
+            booking_min_notice_hours: Number(minNoticeHours) || 12,
+            booking_horizon_days: Number(horizonDays) || 60,
+            booking_slot_interval_min: Number(slotIntervalMin) || 30,
+            booking_daily_cap: Number(dailyCap) || 8,
+          },
+        }),
       });
-      toast('Availability Rules Saved', 'Working hours and appointment slots were updated.', 'success');
+      toast('Availability Rules Saved', 'Working hours and appointment slots were updated in database.', 'success');
     } catch (err: any) {
       toast('Error', err.message || 'Failed to save rules.', 'error');
     } finally {

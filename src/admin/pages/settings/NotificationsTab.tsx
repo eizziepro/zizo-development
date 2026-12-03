@@ -1,36 +1,47 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
+import { useAuth } from '../../context/AuthContext';
 import { useNotifications } from '../../context/NotificationContext';
-import { useAuditLog } from '../../hooks/useAuditLog';
 import { Toggle } from '../../components/untitledui/Toggle';
 import { Button } from '../../components/untitledui/Button';
 import { Bell01, CheckCircle } from '@untitledui/icons';
 
 export const NotificationsTab: React.FC = () => {
+  const { user, updateProfile } = useAuth();
   const { toast } = useNotifications();
-  const { logAction } = useAuditLog();
 
-  const [notifBooking, setNotifBooking] = useState(true);
-  const [notifInquiry, setNotifInquiry] = useState(true);
-  const [notifApplication, setNotifApplication] = useState(true);
-  const [notifReview, setNotifReview] = useState(false);
+  const [notifBooking, setNotifBooking] = useState(user?.notification_prefs?.booking ?? true);
+  const [notifInquiry, setNotifInquiry] = useState(user?.notification_prefs?.inquiry ?? true);
+  const [notifApplication, setNotifApplication] = useState(user?.notification_prefs?.application ?? true);
+  const [notifReview, setNotifReview] = useState(user?.notification_prefs?.review ?? false);
 
   const [isSaving, setIsSaving] = useState(false);
+
+  useEffect(() => {
+    if (user?.notification_prefs) {
+      if (user.notification_prefs.booking !== undefined) setNotifBooking(Boolean(user.notification_prefs.booking));
+      if (user.notification_prefs.inquiry !== undefined) setNotifInquiry(Boolean(user.notification_prefs.inquiry));
+      if (user.notification_prefs.application !== undefined) setNotifApplication(Boolean(user.notification_prefs.application));
+      if (user.notification_prefs.review !== undefined) setNotifReview(Boolean(user.notification_prefs.review));
+    }
+  }, [user?.notification_prefs]);
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsSaving(true);
     try {
-      await logAction({
-        action: 'UPDATE_NOTIFICATION_PREFS',
-        tableName: 'staff',
-        diff: {
+      const { error } = await updateProfile({
+        notification_prefs: {
           booking: notifBooking,
           inquiry: notifInquiry,
           application: notifApplication,
           review: notifReview,
         },
       });
-      toast('Preferences Saved', 'Your staff notification preferences were updated.', 'success');
+      if (error) {
+        toast('Error', error, 'error');
+        return;
+      }
+      toast('Preferences Saved', 'Your staff notification preferences were updated in database.', 'success');
     } catch (err: any) {
       toast('Error', err.message || 'Failed to save preferences.', 'error');
     } finally {

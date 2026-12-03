@@ -1,7 +1,7 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { useNotifications } from '../../context/NotificationContext';
-import { useAuditLog } from '../../hooks/useAuditLog';
+import { adminFetch } from '../../lib/api';
 import { Button } from '../../components/untitledui/Button';
 import { Input } from '../../components/untitledui/Input';
 import { Select } from '../../components/untitledui/Select';
@@ -11,7 +11,7 @@ import { RowActionsMenu } from '../../components/common/RowActionsMenu';
 import { ConfirmModal } from '../../components/common/ConfirmModal';
 import { Avatar } from '../../components/untitledui/Avatar';
 import { Plus, ShieldTick, Edit01 } from '@untitledui/icons';
-import type { StaffProfile } from '../../types';
+import type { StaffProfile, StaffRole } from '../../types';
 
 export interface PermissionOption {
   id: string;
@@ -123,111 +123,46 @@ export const PERMISSION_OPTIONS: PermissionOption[] = [
 export const DEFAULT_EDITOR_PERMISSIONS = PERMISSION_OPTIONS.filter((p) => p.isDefaultEditor).map((p) => p.id);
 export const ALL_PERMISSIONS = PERMISSION_OPTIONS.map((p) => p.id);
 
-const STORAGE_KEY = 'zizo_staff_team';
-
-const INITIAL_TEAM: StaffProfile[] = [
-  {
-    id: '1',
-    user_id: 'u1',
-    email: 'owner@zizodonorandsurrogacy.com',
-    full_name: 'Chizaram Ata',
-    display_name: 'Chizaram',
-    avatar_path: '/assets/img/founder-about-chizaram-ata-640w.webp',
-    role: 'owner',
-    active: true,
-    job_title: 'Clinical Director & Founder',
-    department: 'Leadership',
-    timezone: 'Africa/Lagos',
-    language: 'en',
-    totp_enabled: true,
-    last_active: 'Just now',
-    permissions: ALL_PERMISSIONS,
-    created_at: '2026-01-15T10:00:00Z',
-  },
-  {
-    id: '2',
-    user_id: 'u2',
-    email: 'editor@zizodonorandsurrogacy.com',
-    full_name: 'Tunde Bakare',
-    display_name: 'Tunde',
-    avatar_path: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?auto=format&fit=crop&w=160&q=80',
-    role: 'editor',
-    active: true,
-    job_title: 'Medical Content Specialist',
-    department: 'Communications',
-    timezone: 'Africa/Lagos',
-    language: 'en',
-    totp_enabled: true,
-    last_active: 'Yesterday',
-    permissions: ['services', 'blog', 'faqs', 'reviews'],
-    created_at: '2026-02-15T09:30:00Z',
-  },
-  {
-    id: '3',
-    user_id: 'u3',
-    email: 'amara@zizodonorandsurrogacy.com',
-    full_name: 'Amara Okafor',
-    display_name: 'Amara',
-    avatar_path: 'https://images.unsplash.com/photo-1573497019940-1c28c88b4f3e?auto=format&fit=crop&w=160&q=80',
-    role: 'editor',
-    active: true,
-    job_title: 'Senior Clinical Intake Specialist',
-    department: 'Client Services',
-    timezone: 'Africa/Lagos',
-    language: 'en',
-    totp_enabled: true,
-    last_active: '2 hours ago',
-    permissions: ['services', 'blog', 'faqs', 'reviews', 'inquiries', 'applications'],
-    created_at: '2026-02-01T12:00:00Z',
-  },
-];
-
 export const TeamTab: React.FC = () => {
   const { user, updateProfile } = useAuth();
   const { toast } = useNotifications();
-  const { logAction } = useAuditLog();
 
-  // Load team from localStorage if available, or fall back to INITIAL_TEAM
-  const [team, setTeam] = useState<StaffProfile[]>(() => {
+  const [team, setTeam] = useState<StaffProfile[]>([]);
+
+  const fetchStaff = useCallback(async () => {
     try {
-      const saved = localStorage.getItem(STORAGE_KEY);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          return parsed.map((m: any) => ({
-            ...m,
-            role: m.role === 'coordinator' ? 'editor' : m.role,
-            permissions: m.permissions || (m.role === 'owner' ? ALL_PERMISSIONS : DEFAULT_EDITOR_PERMISSIONS),
-          }));
-        }
-      }
+      const data = await adminFetch<{ staff: StaffProfile[] }>('/api/admin/staff');
+      setTeam(
+        (data.staff || []).map((m) => ({
+          ...m,
+          permissions:
+            m.role === 'owner'
+              ? ALL_PERMISSIONS
+              : Array.isArray(m.permissions) && m.permissions.length > 0
+                ? m.permissions
+                : DEFAULT_EDITOR_PERMISSIONS,
+        }))
+      );
     } catch {
-      // fallback
+      toast('Load Failed', 'Could not load staff directory from database.', 'error');
     }
-    return INITIAL_TEAM;
-  });
+  }, [toast]);
 
-  // Sync team updates to localStorage
-  const saveTeam = (updated: StaffProfile[]) => {
-    setTeam(updated);
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
-    } catch (e) {
-      console.warn('Failed to persist team to localStorage:', e);
-    }
-  };
+  useEffect(() => {
+    fetchStaff();
+  }, [fetchStaff]);
 
   // --- Invite Modal State ---
   const [inviteModalOpen, setInviteModalOpen] = useState(false);
   const [inviteEmail, setInviteEmail] = useState('');
   const [inviteName, setInviteName] = useState('');
-  const [inviteRole, setInviteRole] = useState<'editor' | 'owner'>('editor');
+  const [inviteRole, setInviteRole] = useState<StaffRole>('editor');
   const [invitePermissions, setInvitePermissions] = useState<string[]>(DEFAULT_EDITOR_PERMISSIONS);
 
   // --- Edit Staff & Permissions Modal State ---
   const [staffToEdit, setStaffToEdit] = useState<StaffProfile | null>(null);
   const [editName, setEditName] = useState('');
-  const [editRole, setEditRole] = useState<'editor' | 'owner'>('editor');
+  const [editRole, setEditRole] = useState<StaffRole>('editor');
   const [editPermissions, setEditPermissions] = useState<string[]>([]);
   const [editActive, setEditActive] = useState(true);
 
@@ -255,34 +190,22 @@ export const TeamTab: React.FC = () => {
     if (!inviteEmail.trim() || !inviteName.trim()) return;
 
     const granted = inviteRole === 'owner' ? ALL_PERMISSIONS : invitePermissions;
-
-    const newStaff: StaffProfile = {
-      id: 'staff-' + Date.now(),
-      user_id: 'u-' + Date.now(),
-      email: inviteEmail.trim().toLowerCase(),
-      full_name: inviteName.trim(),
-      role: inviteRole,
-      active: true,
-      timezone: 'Africa/Lagos',
-      language: 'en',
-      totp_enabled: false,
-      last_active: 'Invited',
-      permissions: granted,
-      created_at: new Date().toISOString(),
-    };
-
-    const nextTeam = [...team, newStaff];
-    saveTeam(nextTeam);
-
-    await logAction({
-      action: 'INVITE_STAFF',
-      tableName: 'staff',
-      recordId: newStaff.id,
-      diff: { email: newStaff.email, role: newStaff.role, permissions: granted },
-    });
-
-    toast('Invitation Dispatched', `Staff invite dispatched to ${newStaff.email} with ${granted.length} permissions.`, 'success');
-    setInviteModalOpen(false);
+    try {
+      const data = await adminFetch<{ member: StaffProfile }>('/api/admin/staff', {
+        method: 'POST',
+        body: JSON.stringify({
+          email: inviteEmail.trim().toLowerCase(),
+          full_name: inviteName.trim(),
+          role: inviteRole,
+          permissions: granted,
+        }),
+      });
+      setTeam((prev) => [...prev, data.member]);
+      toast('Staff Added', `Created staff account for ${data.member.email} with ${granted.length} permissions.`, 'success');
+      setInviteModalOpen(false);
+    } catch (err: any) {
+      toast('Invite Failed', err.message || 'Could not create staff member.', 'error');
+    }
   };
 
   // Open Edit Modal
@@ -310,72 +233,59 @@ export const TeamTab: React.FC = () => {
     }
 
     const granted = editRole === 'owner' ? ALL_PERMISSIONS : editPermissions;
-
-    const updated = team.map((member) => {
-      if (member.id === staffToEdit.id) {
-        return {
-          ...member,
-          full_name: editName.trim() || member.full_name,
+    try {
+      const data = await adminFetch<{ member: StaffProfile }>(`/api/admin/staff/${staffToEdit.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          full_name: editName.trim() || staffToEdit.full_name,
           role: editRole,
           active: editActive,
           permissions: granted,
-        };
-      }
-      return member;
-    });
+        }),
+      });
+      setTeam((prev) => prev.map((m) => (m.id === staffToEdit.id ? data.member : m)));
 
-    saveTeam(updated);
-
-    // If the edited member is the currently logged in user, sync their active context
-    if (user && user.id === staffToEdit.id) {
-      const updatedProfile = {
-        ...user,
-        full_name: editName.trim() || user.full_name,
-        role: editRole,
-        active: editActive,
-        permissions: granted,
-      };
-      try {
-        localStorage.setItem('zizo_local_staff', JSON.stringify(updatedProfile));
-        if (updateProfile) {
-          updateProfile(updatedProfile);
-        }
-      } catch {
-        // ignore
+      if (user && user.id === staffToEdit.id && updateProfile) {
+        await updateProfile({
+          full_name: data.member.full_name,
+          role: data.member.role,
+          active: data.member.active,
+          permissions: data.member.permissions,
+        });
       }
+
+      toast('Permissions Saved', `Permissions and role updated for ${data.member.full_name}.`, 'success');
+      setStaffToEdit(null);
+    } catch (err: any) {
+      toast('Save Failed', err.message || 'Could not update staff member.', 'error');
     }
-
-    await logAction({
-      action: 'UPDATE_STAFF_PERMISSIONS',
-      tableName: 'staff',
-      recordId: staffToEdit.id,
-      diff: { full_name: editName, role: editRole, permissions: granted, active: editActive },
-    });
-
-    toast('Permissions Saved', `Permissions and role updated for ${editName}.`, 'success');
-    setStaffToEdit(null);
   };
 
   const handleDeactivate = async () => {
     if (!staffToDeactivate) return;
 
-    if (staffToDeactivate.role === 'owner' && ownerCount <= 1) {
+    if (staffToDeactivate.role === 'owner' && staffToDeactivate.active && ownerCount <= 1) {
       toast('Operation Blocked', 'You cannot deactivate the last remaining Owner.', 'error');
       setStaffToDeactivate(null);
       return;
     }
 
-    const updated = team.map((s) => (s.id === staffToDeactivate.id ? { ...s, active: false } : s));
-    saveTeam(updated);
-
-    await logAction({
-      action: 'DEACTIVATE_STAFF',
-      tableName: 'staff',
-      recordId: staffToDeactivate.id,
-    });
-
-    toast('Staff Deactivated', `${staffToDeactivate.full_name} was deactivated.`, 'info');
-    setStaffToDeactivate(null);
+    const nextActive = !staffToDeactivate.active;
+    try {
+      const data = await adminFetch<{ member: StaffProfile }>(`/api/admin/staff/${staffToDeactivate.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ active: nextActive }),
+      });
+      setTeam((prev) => prev.map((s) => (s.id === staffToDeactivate.id ? data.member : s)));
+      toast(
+        nextActive ? 'Staff Reactivated' : 'Staff Deactivated',
+        `${staffToDeactivate.full_name} was ${nextActive ? 'reactivated' : 'deactivated'}.`,
+        'info'
+      );
+      setStaffToDeactivate(null);
+    } catch (err: any) {
+      toast('Update Failed', err.message || 'Could not update staff status.', 'error');
+    }
   };
 
   // Group permissions by category
@@ -412,9 +322,9 @@ export const TeamTab: React.FC = () => {
           </p>
         </div>
         <div className="p-4 rounded-[10px] bg-white border border-[#E1E0DD] shadow-xs">
-          <p className="text-xs text-[#5D5E5F]">Content &amp; Clinical Editors</p>
+          <p className="text-xs text-[#5D5E5F]">Active Coordinators &amp; Editors</p>
           <p className="text-xl font-semibold text-[#17191A] mt-1">
-            {team.filter((t) => t.role === 'editor' && t.active).length}
+            {team.filter((t) => t.role !== 'owner' && t.active).length}
           </p>
         </div>
         <div className="p-4 rounded-[10px] bg-white border border-[#E1E0DD] shadow-xs">
@@ -454,7 +364,7 @@ export const TeamTab: React.FC = () => {
                     </td>
                     <td className="px-4 py-3.5 whitespace-nowrap">
                       <Badge variant={member.role === 'owner' ? 'brand' : 'gray'} size="sm">
-                        {member.role === 'owner' ? 'OWNER' : 'EDITOR'}
+                        {member.role.toUpperCase()}
                       </Badge>
                     </td>
                     <td className="px-4 py-3.5 whitespace-nowrap">
@@ -563,9 +473,9 @@ export const TeamTab: React.FC = () => {
             label="Staff Role"
             value={inviteRole}
             onChange={(e) => {
-              const r = e.target.value as 'editor' | 'owner';
+              const r = e.target.value as StaffRole;
               setInviteRole(r);
-              if (r === 'editor' && invitePermissions.length === 0) {
+              if (r !== 'owner' && invitePermissions.length === 0) {
                 setInvitePermissions(DEFAULT_EDITOR_PERMISSIONS);
               }
             }}
@@ -575,8 +485,8 @@ export const TeamTab: React.FC = () => {
             ]}
           />
 
-          {/* PERMISSIONS SELECTOR FOR EDITOR */}
-          {inviteRole === 'editor' ? (
+          {/* PERMISSIONS SELECTOR FOR NON-OWNER */}
+          {inviteRole !== 'owner' ? (
             <div className="space-y-3 pt-2 border-t border-[#E1E0DD]">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div>
@@ -710,9 +620,9 @@ export const TeamTab: React.FC = () => {
               label="Staff Role"
               value={editRole}
               onChange={(e) => {
-                const r = e.target.value as 'editor' | 'owner';
+                const r = e.target.value as StaffRole;
                 setEditRole(r);
-                if (r === 'editor' && editPermissions.length === 0) {
+                if (r !== 'owner' && editPermissions.length === 0) {
                   setEditPermissions(DEFAULT_EDITOR_PERMISSIONS);
                 }
               }}
@@ -733,7 +643,7 @@ export const TeamTab: React.FC = () => {
           </div>
 
           {/* EDIT PERMISSIONS MATRIX */}
-          {editRole === 'editor' ? (
+          {editRole !== 'owner' ? (
             <div className="space-y-3 pt-2 border-t border-[#E1E0DD]">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div>

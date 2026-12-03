@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useNotifications } from '../../context/NotificationContext';
-import { useAuditLog } from '../../hooks/useAuditLog';
+import { adminFetch } from '../../lib/api';
 import { Input } from '../../components/untitledui/Input';
 import { Button } from '../../components/untitledui/Button';
 import { Badge } from '../../components/untitledui/Badge';
@@ -8,7 +8,6 @@ import { ShieldTick, Lock01, CheckCircle, Monitor01 } from '@untitledui/icons';
 
 export const SecurityTab: React.FC = () => {
   const { toast } = useNotifications();
-  const { logAction } = useAuditLog();
 
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -52,11 +51,11 @@ export const SecurityTab: React.FC = () => {
 
     setIsChangingPassword(true);
     try {
-      await logAction({
-        action: 'CHANGE_PASSWORD',
-        tableName: 'auth.users',
+      await adminFetch('/api/admin/auth/password', {
+        method: 'POST',
+        body: JSON.stringify({ currentPassword, newPassword }),
       });
-      toast('Password Updated', 'Your password was changed and other active sessions were revoked.', 'success');
+      toast('Password Updated', 'Your password was updated in the staff registry.', 'success');
       setCurrentPassword('');
       setNewPassword('');
       setConfirmPassword('');

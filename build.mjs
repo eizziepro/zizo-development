@@ -163,7 +163,16 @@ function loadBuildData() {
 
   const faqs = db
     .prepare('SELECT * FROM faqs WHERE published = 1 ORDER BY sort ASC')
-    .all();
+    .all()
+    .map((f) => {
+      let assignments = [];
+      try {
+        assignments = typeof f.assignments === 'string' ? JSON.parse(f.assignments || '[]') : Array.isArray(f.assignments) ? f.assignments : [];
+      } catch {
+        assignments = [];
+      }
+      return { ...f, assignments };
+    });
 
   const reviews = db
     .prepare("SELECT * FROM reviews WHERE status = 'approved' ORDER BY featured DESC, approved_at DESC, created_at DESC")
@@ -196,11 +205,25 @@ function loadBuildData() {
   };
 }
 
+function filterFaqsForPage(faqs, pageRefs, fallbackAudience = null) {
+  const refs = Array.isArray(pageRefs) ? pageRefs : [pageRefs];
+  const explicit = faqs.filter((f) => Array.isArray(f.assignments) && f.assignments.some((ref) => refs.includes(ref)));
+  if (explicit.length > 0) return explicit;
+  if (fallbackAudience) {
+    return faqs.filter((f) => f.audience === fallbackAudience);
+  }
+  return faqs;
+}
+
 export function buildStaticSite(options = {}) {
   const { buildAssets = false } = options;
   const data = loadBuildData();
   const { settings, services, consultationTypes, faqs, reviews, categories, posts } = data;
-  const homeFaqs = faqs.filter((f) => f.show_on_home);
+  const homeFaqs = filterFaqsForPage(
+    faqs,
+    ['home'],
+    null
+  ).filter((f) => f.show_on_home || (Array.isArray(f.assignments) && f.assignments.includes('home')));
 
   // Copy static assets first
   // Compile Tailwind CSS first so fresh styles are always bundled
@@ -244,13 +267,25 @@ export function buildStaticSite(options = {}) {
   writeHtml('services/index.html', renderServicesHub({ settings, services, siteUrl: SITE_URL }));
   for (const svc of services) {
     staticPaths.push(`/services/${svc.slug}/`);
+    const linkedCt = svc.linked_consultation_type_id
+      ? consultationTypes.find((c) => c.id === svc.linked_consultation_type_id)
+      : null;
+    const svcFaqs = filterFaqsForPage(faqs, [`service:${svc.slug}`, svc.slug], null);
+    const enrichedSvc = {
+      ...svc,
+      bodyHtml: svc.body_md ? sanitizeMarkdown(svc.body_md).html : '',
+      duration: linkedCt ? `${linkedCt.duration_min} minutes` : svc.duration,
+      channels: linkedCt
+        ? (typeof linkedCt.channels === 'string' ? JSON.parse(linkedCt.channels || '[]') : linkedCt.channels)
+        : undefined,
+    };
     writeHtml(
       `services/${svc.slug}/index.html`,
       renderServiceDetailPage({
-        service: svc,
+        service: enrichedSvc,
         settings,
         services,
-        faqs: faqs.slice(0, 4),
+        faqs: (svcFaqs.length > 0 && svcFaqs.length < faqs.length ? svcFaqs : faqs).slice(0, 4),
         posts: posts.slice(0, 3),
         reviews: reviews.slice(0, 3),
         siteUrl: SITE_URL,
@@ -261,7 +296,7 @@ export function buildStaticSite(options = {}) {
   // Intended Parents
   writeHtml(
     'intended-parents/how-it-works/index.html',
-    renderHowItWorksPage({ settings, faqs, siteUrl: SITE_URL })
+    renderHowItWorksPage({ settings, faqs: filterFaqsForPage(faqs, 'how-it-works', 'Intended Parents'), siteUrl: SITE_URL })
   );
   writeHtml(
     'intended-parents/international/index.html',
@@ -269,7 +304,7 @@ export function buildStaticSite(options = {}) {
   );
   writeHtml(
     'intended-parents/packages/index.html',
-    renderCostsPage({ settings, faqs: faqs.filter((f) => f.audience === 'Legal and Costs'), siteUrl: SITE_URL })
+    renderCostsPage({ settings, faqs: filterFaqsForPage(faqs, 'packages', 'Legal and Costs'), siteUrl: SITE_URL })
   );
 
   // Surrogates & Donors
@@ -277,7 +312,7 @@ export function buildStaticSite(options = {}) {
     'surrogates-donors/become-a-surrogate/index.html',
     renderBecomeSurrogatePage({
       settings,
-      faqs: faqs.filter((f) => f.audience === 'Surrogates'),
+      faqs: filterFaqsForPage(faqs, 'become-a-surrogate', 'Surrogates'),
       siteUrl: SITE_URL,
     })
   );
@@ -285,7 +320,7 @@ export function buildStaticSite(options = {}) {
     'surrogates-donors/become-an-egg-donor/index.html',
     renderBecomeEggDonorPage({
       settings,
-      faqs: faqs.filter((f) => f.audience === 'Donors'),
+      faqs: filterFaqsForPage(faqs, 'become-an-egg-donor', 'Donors'),
       siteUrl: SITE_URL,
     })
   );

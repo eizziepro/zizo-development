@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import type { ColumnDef } from '@tanstack/react-table';
 import { PageHeader } from '../components/untitledui/PageHeader';
 import { DataTable } from '../components/common/DataTable';
@@ -16,76 +16,39 @@ import { Badge } from '../components/untitledui/Badge';
 import { ConfirmModal } from '../components/common/ConfirmModal';
 import { useNotifications } from '../context/NotificationContext';
 import { usePermissions } from '../hooks/usePermissions';
-import { useAuditLog } from '../hooks/useAuditLog';
+import { adminFetch } from '../lib/api';
 import { Plus } from '@untitledui/icons';
 import type { Inquiry, InquiryStatus } from '../types';
-
-const STAFF_COORDINATORS = [
-  { id: '1', name: 'Chizaram Ata' },
-  { id: '2', name: 'Amara Okafor' },
-  { id: '3', name: 'Babatunde Adeyemi' },
-];
-
-const INITIAL_INQUIRIES: Inquiry[] = [
-  {
-    id: 'inq-1',
-    type: 'Cost estimate',
-    name: 'Olumide & Sarah A.',
-    email: 'olumide.a@example.com',
-    phone: '+2348039988776',
-    avatar_url: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=160&q=80',
-    country: 'Nigeria',
-    source: 'Website form',
-    message: 'We are looking for full surrogacy package breakdown including clinic coordination and legal contracts.',
-    status: 'new',
-    assigned_to: '1',
-    assigned_staff: { full_name: 'Chizaram Ata' },
-    notes: 'Initial cost breakdown sent via email.',
-    created_at: '2026-11-18T01:30:00Z',
-  },
-  {
-    id: 'inq-2',
-    type: 'Donor and Surrogate Enquiry',
-    name: 'Claire T.',
-    email: 'claire.t@example.com',
-    phone: '+447911123456',
-    avatar_url: 'https://images.unsplash.com/photo-1544005313-94ddf0286df2?auto=format&fit=crop&w=160&q=80',
-    country: 'United Kingdom',
-    source: 'Google search',
-    message: 'Interested in matching with a Nigerian egg donor of Yoruba heritage. Traveling to Lagos in January.',
-    status: 'in_progress',
-    assigned_to: '2',
-    assigned_staff: { full_name: 'Amara Okafor' },
-    notes: 'Phone call scheduled for next week.',
-    created_at: '2026-11-17T11:20:00Z',
-  },
-  {
-    id: 'inq-3',
-    type: 'Consultation question',
-    name: 'David K.',
-    email: 'david.k@example.com',
-    phone: '+14155559876',
-    avatar_url: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=160&q=80',
-    country: 'Canada',
-    source: 'Referral',
-    message: 'Can the consultation be conducted over WhatsApp call due to low bandwidth at my current location?',
-    status: 'contacted',
-    assigned_to: '2',
-    assigned_staff: { full_name: 'Amara Okafor' },
-    notes: 'Responded affirmative; WhatsApp link sent.',
-    created_at: '2026-11-16T09:45:00Z',
-  },
-];
 
 export const InquiriesPage: React.FC = () => {
   const { toast } = useNotifications();
   const { isOwner } = usePermissions();
-  const { logAction } = useAuditLog();
 
-  const [inquiries, setInquiries] = useState<Inquiry[]>(INITIAL_INQUIRIES);
+  const [inquiries, setInquiries] = useState<Inquiry[]>([]);
+  const [coordinators, setCoordinators] = useState<Array<{ id: string; full_name: string }>>([]);
+  const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<'all' | 'new' | 'contacted' | 'in_progress' | 'closed' | 'spam'>('all');
   const [selectedInquiry, setSelectedInquiry] = useState<Inquiry | null>(null);
   const [inquiryToDelete, setInquiryToDelete] = useState<Inquiry | null>(null);
+
+  const fetchInquiries = useCallback(async () => {
+    try {
+      const data = await adminFetch<{
+        inquiries: Inquiry[];
+        staff?: Array<{ id: string; full_name: string }>;
+      }>('/api/admin/leads');
+      setInquiries(data.inquiries || []);
+      if (data.staff) setCoordinators(data.staff);
+    } catch {
+      toast('Load Failed', 'Could not load client inquiries from database.', 'error');
+    } finally {
+      setLoading(false);
+    }
+  }, [toast]);
+
+  useEffect(() => {
+    fetchInquiries();
+  }, [fetchInquiries]);
 
   // Log Manual Inquiry state
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
@@ -96,76 +59,74 @@ export const InquiriesPage: React.FC = () => {
   const [newCountry, setNewCountry] = useState('Nigeria');
   const [newPreferredRegion, setNewPreferredRegion] = useState('Lagos');
   const [newSource, setNewSource] = useState('Website form');
-  const [newAssignedCoordinator, setNewAssignedCoordinator] = useState('1');
+  const [newAssignedCoordinator, setNewAssignedCoordinator] = useState('');
   const [newMessage, setNewMessage] = useState('');
 
-  const handleCreateInquiry = (e: React.FormEvent) => {
+  const handleCreateInquiry = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newName.trim() || !newEmail.trim() || !newMessage.trim()) return;
 
-    const assignedStaff = STAFF_COORDINATORS.find((s) => s.id === newAssignedCoordinator);
-    const newInq: Inquiry = {
-      id: `inq-${Date.now()}`,
-      name: newName.trim(),
-      email: newEmail.trim(),
-      phone: newPhone.trim() || null,
-      type: newType,
-      country: newCountry,
-      preferred_region: newPreferredRegion,
-      source: newSource,
-      message: newMessage.trim(),
-      status: 'new',
-      assigned_to: newAssignedCoordinator,
-      assigned_staff: assignedStaff ? { full_name: assignedStaff.name } : null,
-      notes: 'Logged manually by coordinator.',
-      created_at: new Date().toISOString(),
-    };
-
-    setInquiries((prev) => [newInq, ...prev]);
-    logAction({
-      action: 'CREATE_INQUIRY',
-      tableName: 'inquiries',
-      recordId: newInq.id,
-      diff: { name: newInq.name, type: newInq.type },
-    });
-    toast('Inquiry Logged', `New inquiry for ${newInq.name} created.`, 'success');
-    setIsCreateModalOpen(false);
-    setNewName('');
-    setNewEmail('');
-    setNewPhone('');
-    setNewMessage('');
+    try {
+      await adminFetch('/api/admin/inquiries', {
+        method: 'POST',
+        body: JSON.stringify({
+          name: newName.trim(),
+          email: newEmail.trim(),
+          phone: newPhone.trim() || null,
+          type: newType,
+          country: newCountry,
+          preferred_region: newPreferredRegion,
+          source: newSource,
+          assigned_to: newAssignedCoordinator || undefined,
+          message: newMessage.trim(),
+        }),
+      });
+      toast('Inquiry Logged', `New inquiry for ${newName.trim()} saved to database.`, 'success');
+      setIsCreateModalOpen(false);
+      setNewName('');
+      setNewEmail('');
+      setNewPhone('');
+      setNewMessage('');
+      fetchInquiries();
+    } catch (err: any) {
+      toast('Save Failed', err.message || 'Could not log inquiry.', 'error');
+    }
   };
 
-  // Filter inquiries by tab
   const filteredInquiries = inquiries.filter((inq) => {
     if (activeTab === 'all') return true;
     return inq.status === activeTab;
   });
 
-  const handleStatusChange = (id: string, status: InquiryStatus) => {
-    setInquiries((prev) =>
-      prev.map((i) => (i.id === id ? { ...i, status } : i))
-    );
-    setSelectedInquiry(null);
-    logAction({
-      action: 'UPDATE_INQUIRY_STATUS',
-      tableName: 'inquiries',
-      recordId: id,
-      diff: { status },
+  const patchInquiry = async (id: string, updates: Record<string, any>) => {
+    await adminFetch(`/api/admin/leads/inquiries/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(updates),
     });
-    toast('Inquiry Updated', `Status changed to ${status.replace('_', ' ')}.`, 'success');
   };
 
-  const handleDelete = () => {
+  const handleStatusChange = async (id: string, status: InquiryStatus) => {
+    try {
+      await patchInquiry(id, { status });
+      setInquiries((prev) => prev.map((i) => (i.id === id ? { ...i, status } : i)));
+      setSelectedInquiry(null);
+      toast('Inquiry Updated', `Status changed to ${status.replace('_', ' ')}.`, 'success');
+    } catch {
+      toast('Update Failed', 'Could not update inquiry status.', 'error');
+    }
+  };
+
+  const handleDelete = async () => {
     if (!inquiryToDelete) return;
-    setInquiries((prev) => prev.filter((i) => i.id !== inquiryToDelete.id));
-    logAction({
-      action: 'DELETE_INQUIRY',
-      tableName: 'inquiries',
-      recordId: inquiryToDelete.id,
-    });
-    toast('Deleted', 'Inquiry deleted successfully.', 'info');
-    setInquiryToDelete(null);
+    try {
+      await adminFetch(`/api/admin/leads/inquiries/${inquiryToDelete.id}`, { method: 'DELETE' });
+      setInquiries((prev) => prev.filter((i) => i.id !== inquiryToDelete.id));
+      toast('Deleted', 'Inquiry deleted from database.', 'info');
+    } catch {
+      toast('Delete Failed', 'Could not delete inquiry.', 'error');
+    } finally {
+      setInquiryToDelete(null);
+    }
   };
 
   const columns = React.useMemo<ColumnDef<Inquiry>[]>(
@@ -342,6 +303,7 @@ export const InquiriesPage: React.FC = () => {
       <DataTable
         data={filteredInquiries}
         columns={columns}
+        isLoading={loading}
         searchPlaceholder="Search inquiries by name, inquiry type, country..."
         onRowClick={(row) => setSelectedInquiry(row)}
         emptyState={{
@@ -353,7 +315,8 @@ export const InquiriesPage: React.FC = () => {
             <Button
               size="sm"
               variant="secondary"
-              onClick={() => {
+              onClick={async () => {
+                await Promise.all(selected.map((s) => patchInquiry(s.id, { status: 'closed' })));
                 setInquiries((prev) =>
                   prev.map((i) => (selected.some((s) => s.id === i.id) ? { ...i, status: 'closed' } : i))
                 );
@@ -366,7 +329,8 @@ export const InquiriesPage: React.FC = () => {
             <Button
               size="sm"
               variant="secondary"
-              onClick={() => {
+              onClick={async () => {
+                await Promise.all(selected.map((s) => patchInquiry(s.id, { status: 'spam' })));
                 setInquiries((prev) =>
                   prev.map((i) => (selected.some((s) => s.id === i.id) ? { ...i, status: 'spam' } : i))
                 );
@@ -413,33 +377,39 @@ export const InquiriesPage: React.FC = () => {
               <div className="flex items-center justify-between pt-2 border-t border-[#E1E0DD]">
                 <span className="text-xs text-[#5D5E5F]">Assigned Coordinator</span>
                 <select
-                  value={selectedInquiry.assigned_to || '1'}
-                  onChange={(e) => {
+                  value={selectedInquiry.assigned_to || ''}
+                  onChange={async (e) => {
                     const nextId = e.target.value;
-                    const nextStaff = STAFF_COORDINATORS.find((s) => s.id === nextId);
-                    setInquiries((prev) =>
-                      prev.map((i) =>
-                        i.id === selectedInquiry.id
-                          ? { ...i, assigned_to: nextId, assigned_staff: nextStaff ? { full_name: nextStaff.name } : null }
-                          : i
-                      )
-                    );
-                    setSelectedInquiry((prev) =>
-                      prev
-                        ? {
-                            ...prev,
-                            assigned_to: nextId,
-                            assigned_staff: nextStaff ? { full_name: nextStaff.name } : null,
-                          }
-                        : null
-                    );
-                    toast('Coordinator Assigned', `Inquiry assigned to ${nextStaff?.name}.`, 'success');
+                    const nextStaff = coordinators.find((s) => s.id === nextId);
+                    try {
+                      await patchInquiry(selectedInquiry.id, { assigned_to: nextId || null });
+                      setInquiries((prev) =>
+                        prev.map((i) =>
+                          i.id === selectedInquiry.id
+                            ? { ...i, assigned_to: nextId, assigned_staff: nextStaff ? { full_name: nextStaff.full_name } : null }
+                            : i
+                        )
+                      );
+                      setSelectedInquiry((prev) =>
+                        prev
+                          ? {
+                              ...prev,
+                              assigned_to: nextId,
+                              assigned_staff: nextStaff ? { full_name: nextStaff.full_name } : null,
+                            }
+                          : null
+                      );
+                      toast('Coordinator Assigned', `Inquiry assigned to ${nextStaff?.full_name || 'Unassigned'}.`, 'success');
+                    } catch {
+                      toast('Update Failed', 'Could not assign coordinator.', 'error');
+                    }
                   }}
                   className="rounded border border-[#E1E0DD] bg-white px-2 py-1 text-xs text-[#17191A] font-medium focus:ring-1 focus:ring-[#17645F] cursor-pointer"
                 >
-                  {STAFF_COORDINATORS.map((s) => (
+                  <option value="">Unassigned</option>
+                  {coordinators.map((s) => (
                     <option key={s.id} value={s.id}>
-                      {s.name}
+                      {s.full_name}
                     </option>
                   ))}
                 </select>
@@ -483,10 +453,15 @@ export const InquiriesPage: React.FC = () => {
                 value={selectedInquiry.notes || ''}
                 onChange={(e) => {
                   const val = e.target.value;
-                  setSelectedInquiry((prev) => prev ? { ...prev, notes: val } : null);
+                  setSelectedInquiry((prev) => (prev ? { ...prev, notes: val } : null));
                   setInquiries((prev) =>
                     prev.map((i) => (i.id === selectedInquiry.id ? { ...i, notes: val } : i))
                   );
+                }}
+                onBlur={() => {
+                  patchInquiry(selectedInquiry.id, { notes: selectedInquiry.notes || '' })
+                    .then(() => toast('Notes Saved', 'Internal coordinator notes updated.', 'info'))
+                    .catch(() => toast('Save Failed', 'Could not save notes.', 'error'));
                 }}
                 placeholder="Log follow-up communication or outreach timeline..."
               />
@@ -616,10 +591,13 @@ export const InquiriesPage: React.FC = () => {
             label="Assigned Coordinator"
             value={newAssignedCoordinator}
             onChange={(e) => setNewAssignedCoordinator(e.target.value)}
-            options={STAFF_COORDINATORS.map((s) => ({
-              value: s.id,
-              label: s.name,
-            }))}
+            options={[
+              { value: '', label: 'Auto-assign to current user' },
+              ...coordinators.map((s) => ({
+                value: s.id,
+                label: s.full_name,
+              })),
+            ]}
           />
 
           <Textarea

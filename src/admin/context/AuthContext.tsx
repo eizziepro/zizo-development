@@ -132,9 +132,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
                 role: data.staff.role,
                 active: true,
                 display_name: data.staff.full_name?.split(' ')[0] || 'Staff',
+                timezone: 'Africa/Lagos',
+                language: 'en',
                 created_at: new Date().toISOString(),
                 totp_enabled: false,
                 ...localMeta,
+                ...data.staff,
               };
               localStorage.setItem('zizo_local_staff', JSON.stringify(profile));
               setUser(profile);
@@ -203,9 +206,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             role: data.staff.role,
             active: true,
             display_name: data.staff.full_name?.split(' ')[0] || 'Staff',
+            timezone: 'Africa/Lagos',
+            language: 'en',
             created_at: new Date().toISOString(),
             totp_enabled: false,
             ...localMeta,
+            ...data.staff,
           };
           localStorage.setItem('zizo_local_staff', JSON.stringify(profile));
           setUser(profile);
@@ -350,6 +356,20 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (!user) return { error: 'Not authenticated' };
 
     try {
+      const res = await fetch('/api/admin/profile', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+        body: JSON.stringify(updates),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data.staff) {
+          setUser(data.staff);
+          localStorage.setItem('zizo_local_staff', JSON.stringify(data.staff));
+          return {};
+        }
+      }
+
       if (isSupabaseConfigured) {
         const { error } = await supabase
           .from('staff')
@@ -360,9 +380,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       const updated = { ...user, ...updates };
       setUser(updated);
-      if (localStorage.getItem('zizo_local_staff')) {
-        localStorage.setItem('zizo_local_staff', JSON.stringify(updated));
-      }
+      localStorage.setItem('zizo_local_staff', JSON.stringify(updated));
       return {};
     } catch (err: any) {
       return { error: err.message || 'Failed to update profile.' };

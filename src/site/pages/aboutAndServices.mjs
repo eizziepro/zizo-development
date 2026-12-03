@@ -413,7 +413,7 @@ ${renderHeader({ isHome: false, services })}
           <div class="w-px h-10 bg-[#E1E0DD] hidden sm:block" aria-hidden="true"></div>
           <div class="space-y-1">
             <span class="text-xs uppercase tracking-wider text-[#5D5E5F] font-medium block">Format:</span>
-            <span class="text-[length:var(--fs-small)] text-[#2E3031] font-medium">Google Meet, Phone or WhatsApp</span>
+            <span class="text-[length:var(--fs-small)] text-[#2E3031] font-medium">${escapeHtml(Array.isArray(service.channels) && service.channels.length > 0 ? service.channels.join(', ') : 'Google Meet, Phone or WhatsApp')}</span>
           </div>
         </div>
         <div>
@@ -434,7 +434,7 @@ ${renderHeader({ isHome: false, services })}
 
       <!-- Overview: Who it is for & What is included -->
       <div class="grid grid-cols-1 lg:grid-cols-12 gap-[var(--space-lg)]">
-        <div class="lg:col-span-6 space-y-4 reveal">
+        <div class="${included.length > 0 ? 'lg:col-span-6' : 'lg:col-span-10'} space-y-4 reveal">
           <p class="text-[length:var(--fs-small)] uppercase tracking-[0.12em] text-[#5D5E5F]">Overview</p>
           <h2 class="display">Who this service is for</h2>
           <p class="text-[length:var(--fs-body)] text-[#2E3031]">${escapeHtml(summary)}</p>
@@ -449,7 +449,7 @@ ${renderHeader({ isHome: false, services })}
               )
               .join('')}
           </ul>` : ''}
-          ${service.body_md ? `<div class="pt-4 text-[length:var(--fs-body)] text-[#2E3031] leading-relaxed whitespace-pre-line">${escapeHtml(service.body_md)}</div>` : ''}
+          ${service.bodyHtml ? `<div class="pt-4 zizo-prose">${service.bodyHtml}</div>` : service.body_md ? `<div class="pt-4 text-[length:var(--fs-body)] text-[#2E3031] leading-relaxed whitespace-pre-line">${escapeHtml(service.body_md)}</div>` : ''}
         </div>
 
         ${included.length > 0 ? `
