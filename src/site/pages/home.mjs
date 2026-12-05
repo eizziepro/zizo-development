@@ -253,7 +253,7 @@ ${header}
       <div class="hero-gradient-overlay hero-blended-overlay absolute inset-0 pointer-events-none" aria-hidden="true"></div>
     </div>
 
-    <div class="zizo-container relative z-10 pt-2 pb-10 lg:py-[var(--space-lg)]">
+    <div class="zizo-container relative z-10 pt-2 pb-12 lg:pt-28 lg:pb-24">
       <div class="max-w-xl xl:max-w-2xl space-y-5 text-[#17191A]">
         <p class="hero-enter hero-delay-1 text-[length:var(--fs-small)] uppercase tracking-[0.14em] text-[#17645F] font-semibold">
           Donor and Surrogacy · Lagos, Nigeria

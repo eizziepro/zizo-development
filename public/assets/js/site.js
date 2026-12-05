@@ -171,7 +171,7 @@ function initHeaderAndParallax() {
     ticking = false;
     const y = window.scrollY || 0;
     if (header && isHome) {
-      if (y > 100) {
+      if (y > 12) {
         header.classList.remove('header-transparent');
         header.classList.add('header-scrolled');
       } else {
