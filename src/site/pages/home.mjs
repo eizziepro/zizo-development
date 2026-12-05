@@ -239,14 +239,14 @@ export function renderHomePage({ settings = {}, homeFaqs = [], reviews = [], pos
 ${header}
 <main id="main-content">
   <!-- SECTION 1: HERO -->
-  <section class="relative lg:min-h-[80svh] flex flex-col lg:flex-row lg:items-center overflow-hidden bg-[#F2F4F0] border-b border-[#E1E0DD] pt-20 lg:pt-20">
+  <section class="relative lg:min-h-[80svh] flex flex-col lg:flex-row lg:items-center overflow-hidden bg-[#E4EEEC] border-b border-[#C5D8D7] pt-20 lg:pt-20">
     <div id="hero-media" class="relative h-[280px] sm:h-[360px] w-full overflow-hidden lg:overflow-visible lg:h-auto lg:w-auto lg:inset-0 lg:absolute will-change-transform">
       ${pictureTag({
         base: 'hero-family',
-        alt: 'A joyful Nigerian mother and father cradling their sleeping newborn against her chest in natural daylight',
+        alt: 'A classy Nigerian mother and father in ivory and deep teal attire smiling together as they cradle their newborn baby',
         width: 1920,
         height: 1080,
-        className: 'hero-blended-img w-full h-full object-cover object-[86%_16%] scale-[1.12] lg:scale-100 lg:object-right-top',
+        className: 'hero-blended-img w-full h-full object-cover object-[84%_12%] scale-[1.08] lg:scale-100 lg:object-right-top',
         eager: true,
         sizes: '100vw',
       })}
