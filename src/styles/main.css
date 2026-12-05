@@ -174,9 +174,7 @@
     linear-gradient(
       to bottom,
       rgba(228, 238, 236, 0.92) 0%,
-      rgba(228, 238, 236, 0.0) 15%,
-      rgba(228, 238, 236, 0.0) 88%,
-      rgba(228, 238, 236, 0.96) 100%
+      rgba(228, 238, 236, 0.0) 15%
     ),
     linear-gradient(
       to right,
@@ -192,11 +190,11 @@
   .hero-blended-img {
     -webkit-mask-image:
       linear-gradient(to right, transparent 32%, rgba(0, 0, 0, 0.65) 44%, #000 54%),
-      linear-gradient(to bottom, transparent 0%, #000 10%, #000 90%, transparent 100%);
+      linear-gradient(to bottom, transparent 0%, #000 10%, #000 100%);
     -webkit-mask-composite: source-in;
     mask-image:
       linear-gradient(to right, transparent 32%, rgba(0, 0, 0, 0.65) 44%, #000 54%),
-      linear-gradient(to bottom, transparent 0%, #000 10%, #000 90%, transparent 100%);
+      linear-gradient(to bottom, transparent 0%, #000 10%, #000 100%);
     mask-composite: intersect;
   }
 }
@@ -206,8 +204,8 @@
     background: linear-gradient(
       to bottom,
       rgba(228, 238, 236, 0.25) 0%,
-      rgba(228, 238, 236, 0.0) 18%,
-      rgba(228, 238, 236, 0.0) 64%,
+      rgba(228, 238, 236, 0.0) 16%,
+      rgba(228, 238, 236, 0.0) 76%,
       #E4EEEC 100%
     );
   }
@@ -503,30 +501,19 @@
 }
 
 .site-header.header-scrolled {
-  background-color: #17645F;
+  background-color: #CFE1DE;
   backdrop-filter: blur(20px);
   -webkit-backdrop-filter: blur(20px);
-  color: var(--warm-white);
-  border-bottom: 1px solid var(--teal-strong);
-  box-shadow: 0 4px 20px rgba(23, 25, 26, 0.10);
+  color: var(--charcoal);
+  border-bottom: 2px solid var(--deep-teal);
+  box-shadow: 0 4px 20px rgba(23, 25, 26, 0.08);
 }
 
 .site-header.header-scrolled .header-logo-dark {
-  display: none !important;
-}
-.site-header.header-scrolled .header-logo-light {
   display: inline-block !important;
 }
-
-.site-header.header-scrolled .btn-primary {
-  background-color: var(--warm-white);
-  color: var(--deep-teal);
-  border-color: var(--warm-white);
-}
-
-.site-header.header-scrolled .btn-primary:hover {
-  background-color: #E4EEEC;
-  border-color: #E4EEEC;
+.site-header.header-scrolled .header-logo-light {
+  display: none !important;
 }
 
 /* Desktop Dropdown: 120ms fade + tiny translateY <= 0.5rem, no scaling */
