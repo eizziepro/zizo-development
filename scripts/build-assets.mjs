@@ -10,7 +10,7 @@ fs.mkdirSync(IMG_OUT, { recursive: true });
 fs.mkdirSync(VENDOR_OUT, { recursive: true });
 
 const SOURCE_IMAGES = [
-  { src: 'src/assets/images/hero_family_1794700427128.jpg', out: 'hero-family' },
+  { src: 'src/assets/images/hero_family_blended.jpg', out: 'hero-family' },
   { src: 'src/assets/images/service_surrogacy_1794700427474.jpg', out: 'service-surrogacy' },
   { src: 'src/assets/images/service_ovum_donation_1794700428496.jpg', out: 'service-ovum-donation' },
   { src: 'src/assets/images/service_matching_1794700428835.jpg', out: 'service-matching' },

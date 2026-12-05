@@ -108,7 +108,7 @@ export function renderHomePage({ settings = {}, homeFaqs = [], reviews = [], pos
     siteUrl,
   });
 
-  const header = renderHeader({ isHome: true, services });
+  const header = renderHeader({ isHome: true, lightHero: true, services });
 
   const sectors = [
     { label: 'Nigeria', href: '/intended-parents/international/#nigeria' },
@@ -239,37 +239,37 @@ export function renderHomePage({ settings = {}, homeFaqs = [], reviews = [], pos
 ${header}
 <main id="main-content">
   <!-- SECTION 1: HERO -->
-  <section class="relative min-h-[var(--hero-min-height)] lg:min-h-[90svh] flex items-end overflow-hidden bg-[#17191A]">
-    <div id="hero-media" class="absolute inset-0 scale-[1.03] will-change-transform">
+  <section class="relative lg:min-h-[80svh] flex flex-col lg:flex-row lg:items-center overflow-hidden bg-[#F2F4F0] border-b border-[#E1E0DD] pt-20 lg:pt-20">
+    <div id="hero-media" class="relative h-[280px] sm:h-[360px] w-full overflow-hidden lg:overflow-visible lg:h-auto lg:w-auto lg:inset-0 lg:absolute will-change-transform">
       ${pictureTag({
         base: 'hero-family',
-        alt: 'A joyful Nigerian American mother and father seated together on a warm cream sofa, holding their newborn wrapped in a neutral woven blanket',
+        alt: 'A joyful Nigerian mother and father cradling their sleeping newborn against her chest in natural daylight',
         width: 1920,
         height: 1080,
-        className: 'w-full h-full object-cover object-center',
+        className: 'hero-blended-img w-full h-full object-cover object-[86%_16%] scale-[1.12] lg:scale-100 lg:object-right-top',
         eager: true,
         sizes: '100vw',
       })}
-      <div class="hero-gradient-overlay absolute inset-0" aria-hidden="true"></div>
+      <div class="hero-gradient-overlay hero-blended-overlay absolute inset-0 pointer-events-none" aria-hidden="true"></div>
     </div>
 
-    <div class="zizo-container relative z-10 pt-32 pb-[var(--space-lg)]">
-      <div class="max-w-2xl lg:max-w-3xl space-y-5 text-[#FAF9F6]">
-        <p class="hero-enter hero-delay-1 text-[length:var(--fs-small)] uppercase tracking-[0.14em] text-[#FAF9F6]/85">
+    <div class="zizo-container relative z-10 pt-2 pb-10 lg:py-[var(--space-lg)]">
+      <div class="max-w-xl xl:max-w-2xl space-y-5 text-[#17191A]">
+        <p class="hero-enter hero-delay-1 text-[length:var(--fs-small)] uppercase tracking-[0.14em] text-[#17645F] font-semibold">
           Donor and Surrogacy · Lagos, Nigeria
         </p>
-        <h1 class="hero-enter hero-delay-2 display text-[#FAF9F6] max-w-3xl">
+        <h1 class="hero-enter hero-delay-2 display text-[#17191A] max-w-2xl">
           Every family deserves a path to parenthood.
         </h1>
-        <p class="hero-enter hero-delay-3 text-[length:var(--fs-body)] text-[#FAF9F6]/90 max-w-3xl leading-relaxed">
-          Safe fertility brand that creates families across borders, with expert legal<br class="hidden sm:inline" /> and medical coordination, compassionate, personal care at every step.
+        <p class="hero-enter hero-delay-3 text-[length:var(--fs-body)] text-[#2E3031] max-w-xl leading-relaxed">
+          Safe fertility brand that creates families across borders, with expert legal and medical coordination, compassionate, personal care at every step.
         </p>
         <div class="hero-enter hero-delay-4 flex items-center gap-3 flex-wrap sm:flex-nowrap pt-1">
           <a href="/book/" class="btn-primary">Book Consultation</a>
-          <a href="/surrogates-donors/become-a-surrogate/" class="btn-secondary-light">Become Surrogate</a>
+          <a href="/surrogates-donors/become-a-surrogate/" class="btn-secondary">Become Surrogate</a>
         </div>
-        <p class="hero-enter hero-delay-4 inline-flex items-center gap-2 text-[length:var(--fs-small)] text-[#FAF9F6]/80 pt-1">
-          <i data-lucide="shield-check" class="w-4 h-4 text-[#8BB2AF] shrink-0"></i>
+        <p class="hero-enter hero-delay-4 inline-flex items-center gap-2 text-[length:var(--fs-small)] text-[#5D5E5F] pt-1">
+          <i data-lucide="shield-check" class="w-4 h-4 text-[#17645F] shrink-0"></i>
           <span>Confidential. Ethical. Anonymous matching.</span>
         </p>
       </div>

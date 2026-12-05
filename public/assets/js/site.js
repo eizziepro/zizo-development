@@ -179,8 +179,10 @@ function initHeaderAndParallax() {
         header.classList.remove('header-scrolled');
       }
     }
-    if (heroMedia && !reducedMotion) {
-      heroMedia.style.transform = `translateY(${y * 0.1}px) scale(1.03)`;
+    if (heroMedia && !reducedMotion && window.innerWidth >= 1024) {
+      heroMedia.style.transform = `translateY(${y * 0.06}px) scale(1.01)`;
+    } else if (heroMedia) {
+      heroMedia.style.transform = '';
     }
   }
 

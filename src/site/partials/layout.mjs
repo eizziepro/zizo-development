@@ -112,8 +112,8 @@ export function renderHead({
   </a>`;
 }
 
-export function renderHeader({ isHome = false, services = [] }) {
-  const initialClass = isHome ? 'header-transparent' : 'header-scrolled';
+export function renderHeader({ isHome = false, lightHero = false, services = [] }) {
+  const initialClass = isHome ? (lightHero ? 'header-transparent header-light-hero' : 'header-transparent') : 'header-scrolled';
   return `<header id="site-header" data-home="${isHome ? 'true' : 'false'}" class="site-header ${initialClass} fixed top-0 left-0 right-0 z-50">
   <div class="zizo-container">
     <div class="flex items-center justify-between gap-8 h-20">
