@@ -212,7 +212,7 @@ function initSchema(db: Database.Database): void {
       body TEXT NOT NULL,
       country TEXT,
       status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending', 'approved', 'rejected', 'archived')),
-      featured INTEGER NOT NULL DEFAULT 0,
+      featured INTEGER NOT NULL DEFAULT 1,
       verified INTEGER NOT NULL DEFAULT 0,
       source TEXT NOT NULL DEFAULT 'public',
       admin_reply TEXT,

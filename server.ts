@@ -429,7 +429,7 @@ app.post('/api/reviews', async (req, res) => {
   const tx = db.transaction(() => {
     db.prepare(
       `INSERT INTO reviews (id, booking_id, token_hash, display_name, role, rating, title, body, country, status, featured, verified, source, consent_publish, confirm_permission, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', 0, ?, ?, 1, 1, ?)`
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', 1, ?, ?, 1, 1, ?)`
     ).run(
       reviewId,
       bookingId,
@@ -1842,7 +1842,7 @@ app.post('/api/admin/reviews', requireStaff(['owner', 'editor']), (req: AuthedRe
     String(b.body).trim(),
     b.country ? String(b.country).trim() : null,
     status,
-    b.featured ? 1 : 0,
+    b.featured === undefined ? 1 : (b.featured ? 1 : 0),
     source === 'token' || b.verified ? 1 : 0,
     source,
     nowIso,

@@ -67,7 +67,7 @@ export const ReviewsPage: React.FC = () => {
   const [editBody, setEditBody] = useState('');
   const [editCountry, setEditCountry] = useState('');
   const [editJourneyYear, setEditJourneyYear] = useState('2026');
-  const [editFeatured, setEditFeatured] = useState(false);
+  const [editFeatured, setEditFeatured] = useState(true);
 
   const handleOpenEditModal = (r: Review) => {
     setEditingReview(r);
@@ -133,6 +133,7 @@ export const ReviewsPage: React.FC = () => {
       setAddName('');
       setAddTitle('');
       setAddBody('');
+      setAddFeatured(true);
       fetchReviews();
     } catch {
       toast('Save Failed', 'Could not save testimonial.', 'error');
