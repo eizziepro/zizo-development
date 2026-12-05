@@ -1,3 +1,4 @@
+import 'dotenv/config';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -144,15 +145,21 @@ function checkRateLimit(key: string, maxPerHour: number): boolean {
 }
 
 
-async function verifyTurnstile(token?: string, ip?: string): Promise<boolean> {
+async function verifyTurnstile(token: string | undefined, req: Request, turnstileActive = false): Promise<boolean> {
   const secret = process.env.TURNSTILE_SECRET;
   if (!secret) return true;
-  if (!token) return false;
+  const isLocalHost = ['localhost', '127.0.0.1', '::1'].includes(String(req.hostname || '').toLowerCase());
+  if (!token) {
+    if (process.env.NODE_ENV !== 'production' && isLocalHost && !turnstileActive) {
+      return true;
+    }
+    return false;
+  }
   try {
     const formData = new URLSearchParams();
     formData.append('secret', secret);
     formData.append('response', token);
-    if (ip) formData.append('remoteip', ip);
+    if (req.ip) formData.append('remoteip', req.ip);
     const resp = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
       method: 'POST',
       body: formData,
@@ -336,6 +343,12 @@ app.get('/api/subscribers', (_req, res) => {
 // PUBLIC APIs
 // ==========================================
 
+app.get('/api/public-config', (_req, res) => {
+  res.json({
+    turnstileSiteKey: process.env.TURNSTILE_SITE_KEY || '',
+  });
+});
+
 app.get('/api/reviews', (req, res) => {
   const db = getDb();
   const featuredOnly = req.query.featured === '1';
@@ -372,6 +385,16 @@ app.post('/api/reviews', async (req, res) => {
   const check = validateReviewPayload(body);
   if (!check.ok) {
     res.status(400).json({ error: (check as { ok: false; error: string }).error });
+    return;
+  }
+
+  const tsOk = await verifyTurnstile(
+    body.cf_turnstile_token || body['cf-turnstile-response'],
+    req,
+    Boolean(body.turnstile_active)
+  );
+  if (!tsOk) {
+    res.status(400).json({ error: 'Please complete the security verification check and try again.' });
     return;
   }
 
@@ -502,6 +525,16 @@ app.post('/api/bookings', async (req, res) => {
 
   if (!body.name || !isValidEmail(body.email) || !isValidPhone(body.phone) || !body.country || !body.consent) {
     res.status(400).json({ error: 'Please complete all required contact fields and consent.' });
+    return;
+  }
+
+  const tsOk = await verifyTurnstile(
+    body.cf_turnstile_token || body['cf-turnstile-response'],
+    req,
+    Boolean(body.turnstile_active)
+  );
+  if (!tsOk) {
+    res.status(400).json({ error: 'Please complete the security verification check and try again.' });
     return;
   }
 
@@ -796,6 +829,16 @@ app.post('/api/forms', async (req, res) => {
   const kind = String(body.form_kind || '');
   if (!isValidEmail(body.email) || !body.consent) {
     res.status(400).json({ error: 'Please provide a valid email address and confirm consent.' });
+    return;
+  }
+
+  const tsOk = await verifyTurnstile(
+    body.cf_turnstile_token || body['cf-turnstile-response'],
+    req,
+    Boolean(body.turnstile_active)
+  );
+  if (!tsOk) {
+    res.status(400).json({ error: 'Please complete the security verification check and try again.' });
     return;
   }
 

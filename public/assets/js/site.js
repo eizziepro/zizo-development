@@ -23,6 +23,137 @@ function showToast(msg, kind = 'info') {
 
 window.zizoToast = showToast;
 
+const zizoTurnstile = (() => {
+  let configPromise = null;
+  let scriptPromise = null;
+  const isLocalHost = ['localhost', '127.0.0.1', '::1'].includes(window.location.hostname);
+
+  function getConfig() {
+    if (!configPromise) {
+      configPromise = fetch('/api/public-config')
+        .then((r) => (r.ok ? r.json() : { turnstileSiteKey: '' }))
+        .catch(() => ({ turnstileSiteKey: '' }));
+    }
+    return configPromise;
+  }
+
+  function loadScript() {
+    if (window.turnstile) return Promise.resolve(window.turnstile);
+    if (!scriptPromise) {
+      scriptPromise = new Promise((resolve) => {
+        const script = document.createElement('script');
+        script.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
+        script.async = true;
+        script.defer = true;
+        script.onload = () => resolve(window.turnstile || null);
+        script.onerror = () => resolve(null);
+        document.head.appendChild(script);
+      });
+    }
+    return scriptPromise;
+  }
+
+  async function mountForm(form) {
+    if (!form || form._turnstileMounting || form._turnstileMounted) return;
+    if (form.closest('.hidden')) return;
+    form._turnstileMounting = true;
+
+    try {
+      const cfg = await getConfig();
+      const siteKey = cfg && cfg.turnstileSiteKey ? String(cfg.turnstileSiteKey).trim() : '';
+      if (!siteKey) {
+        form._turnstileActive = false;
+        return;
+      }
+
+      const submitBtn = form.querySelector('button[type="submit"]');
+      if (!submitBtn) return;
+
+      let wrap = form.querySelector('.zizo-turnstile-wrap');
+      if (!wrap) {
+        wrap = document.createElement('div');
+        wrap.className = 'zizo-turnstile-wrap pt-1';
+        wrap.innerHTML =
+          '<div class="zizo-turnstile-box"></div><p class="text-xs text-[#5D5E5F] mt-1 hidden" data-turnstile-note></p>';
+
+        let anchor = submitBtn;
+        while (anchor.parentElement && anchor.parentElement !== form) {
+          anchor = anchor.parentElement;
+        }
+        form.insertBefore(wrap, anchor);
+      }
+
+      const box = wrap.querySelector('.zizo-turnstile-box');
+      const note = wrap.querySelector('[data-turnstile-note]');
+      const ts = await loadScript();
+      if (!ts || typeof ts.render !== 'function') {
+        form._turnstileErrored = true;
+        if (note) {
+          note.classList.remove('hidden');
+          note.textContent = isLocalHost
+            ? 'Turnstile script could not load locally; verification stays enforced on your live domain.'
+            : 'Security check could not load. Please check your connection or disable blockers and refresh.';
+        }
+        return;
+      }
+
+      form._turnstileToken = '';
+      form._turnstileErrored = false;
+      form._turnstileActive = true;
+      form._turnstileWidgetId = ts.render(box, {
+        sitekey: siteKey,
+        theme: 'light',
+        callback: (token) => {
+          form._turnstileToken = token || '';
+          form._turnstileErrored = false;
+          if (note) note.classList.add('hidden');
+        },
+        'expired-callback': () => {
+          form._turnstileToken = '';
+        },
+        'error-callback': (code) => {
+          form._turnstileToken = '';
+          form._turnstileErrored = true;
+          if (note) {
+            note.classList.remove('hidden');
+            note.textContent = isLocalHost
+              ? `Cloudflare Turnstile reported code ${code || '110200'} on localhost (add localhost in Cloudflare Hostname Management to test locally; active on your live domain).`
+              : 'Security verification failed to load. Please refresh and try again.';
+          }
+        },
+      });
+      form._turnstileMounted = true;
+    } finally {
+      form._turnstileMounting = false;
+    }
+  }
+
+  function isRequired(form) {
+    if (!form) return false;
+    if (!form._turnstileActive) return false;
+    if (isLocalHost && form._turnstileErrored) return false;
+    return true;
+  }
+
+  function getToken(form) {
+    return (form && form._turnstileToken) || '';
+  }
+
+  function resetForm(form) {
+    if (!form) return;
+    form._turnstileToken = '';
+    if (window.turnstile && form._turnstileWidgetId !== undefined) {
+      try {
+        window.turnstile.reset(form._turnstileWidgetId);
+      } catch {}
+    }
+  }
+
+  return { mountForm, isRequired, getToken, resetForm };
+})();
+
+window.zizoTurnstile = zizoTurnstile;
+
 function refreshIcons() {
   if (window.lucide && typeof window.lucide.createIcons === 'function') {
     window.lucide.createIcons();
@@ -440,18 +571,27 @@ function initForms() {
 
   // Newsletter form
   const nlForm = document.getElementById('footer-newsletter-form');
+  if (nlForm) zizoTurnstile.mountForm(nlForm);
   nlForm?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const status = nlForm.querySelector('[data-form-status]');
     const btn = nlForm.querySelector('button[type="submit"]');
     const origHtml = btn ? btn.innerHTML : '';
     const fd = new FormData(nlForm);
+    const tsToken = zizoTurnstile.getToken(nlForm);
+    const tsRequired = zizoTurnstile.isRequired(nlForm);
+    if (tsRequired && !tsToken) {
+      if (status) status.textContent = 'Please complete the security check before signing up.';
+      return;
+    }
     const payload = {
       form_kind: 'newsletter',
       name: String(fd.get('name') || ''),
       email: String(fd.get('email') || ''),
       consent: fd.get('consent') === 'on',
       website_url: String(fd.get('website_url') || ''),
+      cf_turnstile_token: tsToken,
+      turnstile_active: tsRequired,
     };
     if (!payload.email || !payload.consent) {
       if (status) status.textContent = 'Please enter a valid email and confirm consent.';
@@ -470,9 +610,11 @@ function initForms() {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Could not subscribe.');
       nlForm.reset();
+      zizoTurnstile.resetForm(nlForm);
       if (status) status.textContent = data.message || 'Please check your email to confirm.';
       showToast('Newsletter signup received.');
     } catch (err) {
+      zizoTurnstile.resetForm(nlForm);
       if (status) status.textContent = err.message;
       showToast(err.message, 'error');
     } finally {
@@ -485,6 +627,7 @@ function initForms() {
 
   // Contact, Cost Estimate, and Surrogate/Donor Application forms
   document.querySelectorAll('[data-zizo-form]').forEach((form) => {
+    zizoTurnstile.mountForm(form);
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
       if (!form.checkValidity()) {
@@ -497,6 +640,18 @@ function initForms() {
         return;
       }
       const status = form.querySelector('[data-form-status]');
+      const tsToken = zizoTurnstile.getToken(form);
+      const tsRequired = zizoTurnstile.isRequired(form);
+      if (tsRequired && !tsToken) {
+        const msg = 'Please complete the security verification check above before submitting.';
+        if (status) {
+          status.textContent = msg;
+          status.classList.add('text-red-700');
+        }
+        showToast(msg, 'error');
+        return;
+      }
+
       const btn = form.querySelector('button[type="submit"]');
       const origHtml = btn ? btn.innerHTML : '';
       const formKind = form.dataset.zizoForm;
@@ -504,6 +659,8 @@ function initForms() {
       const body = Object.fromEntries(fd.entries());
       body.form_kind = formKind;
       body.consent = fd.get('consent') === 'on';
+      body.cf_turnstile_token = tsToken;
+      body.turnstile_active = tsRequired;
 
       if (btn) {
         btn.disabled = true;
@@ -525,6 +682,7 @@ function initForms() {
         const ctxKind = formKind === 'application' ? body.kind || 'application' : formKind;
         window.location.href = `/thank-you/?type=${encodeURIComponent(ctxKind)}`;
       } catch (err) {
+        zizoTurnstile.resetForm(form);
         if (status) {
           status.textContent = err.message;
           status.classList.add('text-red-700');
@@ -540,6 +698,7 @@ function initForms() {
 
   // Review Submission form (public & verified token)
   const revForm = document.getElementById('review-submit-form');
+  if (revForm) zizoTurnstile.mountForm(revForm);
   const revBody = document.getElementById('rev-body');
   const revCount = document.getElementById('rev-body-count');
   const starHint = document.getElementById('star-rating-hint');
@@ -576,6 +735,17 @@ function initForms() {
     const urlToken = new URLSearchParams(window.location.search).get('token') || '';
     const token = revForm.dataset.verifiedToken === 'url' ? urlToken : '';
 
+    const tsToken = zizoTurnstile.getToken(revForm);
+    const tsRequired = zizoTurnstile.isRequired(revForm);
+    if (tsRequired && !tsToken) {
+      if (status) {
+        status.classList.add('text-red-700');
+        status.textContent = 'Please complete the security check before submitting.';
+      }
+      showToast('Please complete the security check before submitting.', 'error');
+      return;
+    }
+
     const payload = {
       token,
       display_name: String(fd.get('display_name') || ''),
@@ -587,6 +757,8 @@ function initForms() {
       consent_publish: fd.get('consent_publish') === 'on',
       consent_anonymous: fd.get('consent_anonymous') === 'on',
       website_url: String(fd.get('website_url') || ''),
+      cf_turnstile_token: tsToken,
+      turnstile_active: tsRequired,
     };
 
     if (btn) {
@@ -607,10 +779,12 @@ function initForms() {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Could not submit review.');
       revForm.reset();
+      zizoTurnstile.resetForm(revForm);
       if (revCount) revCount.textContent = '0 / 1500';
       if (status) status.textContent = data.message || 'Thank you. Your review is awaiting moderation.';
       showToast('Review submitted for moderation.');
     } catch (err) {
+      zizoTurnstile.resetForm(revForm);
       if (status) {
         status.classList.add('text-red-700');
         status.textContent = err.message;
@@ -880,6 +1054,8 @@ function initWriteReviewModal() {
     lastFocused = document.activeElement;
     modal.classList.remove('hidden');
     document.body.style.overflow = 'hidden';
+    const form = modal.querySelector('form');
+    if (form) zizoTurnstile.mountForm(form);
     const firstInput = modal.querySelector('input:not([type="hidden"]), select, textarea');
     setTimeout(() => firstInput?.focus(), 60);
   }
@@ -932,6 +1108,8 @@ function initCostEstimateModal() {
     lastFocused = document.activeElement;
     modal.classList.remove('hidden');
     document.body.style.overflow = 'hidden';
+    const form = modal.querySelector('form');
+    if (form) zizoTurnstile.mountForm(form);
     if (programmeName && programmeSelect) {
       for (const opt of programmeSelect.options) {
         if (

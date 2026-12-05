@@ -46,6 +46,11 @@ if (app) {
       }
     });
 
+    if (step === 3 && window.zizoTurnstile) {
+      const df = document.getElementById('booking-details-form');
+      if (df) window.zizoTurnstile.mountForm(df);
+    }
+
     // Smoothly keep booking container in comfortable view
     const rect = app.getBoundingClientRect();
     if (rect.top < 80 || rect.top > 300) {
@@ -304,6 +309,14 @@ if (app) {
       detailsForm.reportValidity();
       return;
     }
+    const ts = window.zizoTurnstile;
+    const tsToken = ts ? ts.getToken(detailsForm) : '';
+    const tsRequired = ts ? ts.isRequired(detailsForm) : false;
+    if (tsRequired && !tsToken) {
+      if (errEl) errEl.textContent = 'Please complete the security verification check before continuing.';
+      return;
+    }
+
     const fd = new FormData(detailsForm);
     state.details = {
       name: String(fd.get('name') || '').trim(),
@@ -315,6 +328,8 @@ if (app) {
       note: String(fd.get('note') || '').trim(),
       consent: fd.get('consent') === 'on',
       website_url: String(fd.get('website_url') || ''),
+      cf_turnstile_token: tsToken,
+      turnstile_active: tsRequired,
     };
     if (!state.details.consent) {
       if (errEl) errEl.textContent = 'Please confirm consent before continuing.';
@@ -926,6 +941,9 @@ if (app) {
 
       window.location.href = `/book/confirmed/?token=${encodeURIComponent(data.manageToken)}`;
     } catch (err) {
+      if (window.zizoTurnstile && detailsForm) {
+        window.zizoTurnstile.resetForm(detailsForm);
+      }
       if (errEl) errEl.textContent = err.message;
       confirmBtn.disabled = false;
       const isPaid = Number(state.selectedType?.price_minor || 0) > 0;
