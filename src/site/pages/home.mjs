@@ -566,43 +566,84 @@ ${header}
           </div>
         </div>
       ` : `
-        <!-- Desktop Wall with Real Approved Reviews Only -->
-        <div class="hidden md:block">
-          <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 items-start">
-            ${featuredReviews.map((rev) => {
-              const dName = escapeHtml(rev.display_name || 'Anonymous');
-              const rName = escapeHtml(rev.role || 'Client');
-              const loc = escapeHtml(rev.country ? `${rev.role} · ${rev.country}` : rev.role);
-              const starVal = Number(rev.rating || 5).toFixed(1);
-              const bText = escapeHtml(rev.body || '');
-              const isVerified = Boolean(rev.verified);
+        <!-- Desktop Floating Testimonial Wall (Alternating Up / Down Columns) -->
+        <div
+          class="hidden md:block testimonial-wall-stage reveal"
+          style="mask-image: linear-gradient(180deg, transparent 0%, black 12%, black 88%, transparent 100%); -webkit-mask-image: linear-gradient(180deg, transparent 0%, black 12%, black 88%, transparent 100%);"
+        >
+          <div class="grid grid-cols-2 lg:grid-cols-3 gap-6 h-[560px] overflow-hidden items-start">
+            ${(() => {
+              const renderReviewCard = (rev) => {
+                const dName = escapeHtml(rev.display_name || 'Anonymous');
+                const rName = escapeHtml(rev.role || 'Client');
+                const loc = escapeHtml(rev.country ? `${rev.role} · ${rev.country}` : rev.role);
+                const starVal = Number(rev.rating || 5).toFixed(1);
+                const bText = escapeHtml(rev.body || '');
+                const isVerified = Boolean(rev.verified);
 
-              return `
-              <article class="rounded-2xl border border-[#FAF9F6]/15 bg-[#17191A]/80 p-6 flex flex-col justify-between space-y-4 hover:border-[#8BB2AF]/40 transition-colors" tabindex="0" aria-label="Review by ${dName}">
-                <div class="flex items-center justify-between gap-2">
-                  <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#FAF9F6]/10 border border-[#FAF9F6]/15 text-[10px] uppercase tracking-wider text-[#8BB2AF] font-medium">
-                    <i data-lucide="quote" class="w-3 h-3 text-[#8BB2AF]"></i>
-                    <span>${rName}</span>
-                  </span>
-                  <span class="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-[#FAF9F6]/10 text-[10px] text-[#FAF9F6]/90 font-medium tabular-nums">
-                    <i data-lucide="star" class="w-3 h-3 text-[#8BB2AF] fill-current"></i>
-                    <span>${starVal}</span>
-                  </span>
-                </div>
-                <p class="text-sm text-[#FAF9F6]/90 leading-relaxed italic">“${bText}”</p>
-                <div class="pt-3 border-t border-[#FAF9F6]/15 flex items-center justify-between gap-2">
-                  <div>
-                    <div class="text-xs font-semibold text-[#FAF9F6]">${dName}</div>
-                    <div class="text-[11px] text-[#8BB2AF]">${loc}${isVerified ? ' · Verified' : ''}</div>
+                return `
+                <article class="rounded-2xl border border-[#FAF9F6]/15 bg-[#17191A]/90 p-6 flex flex-col justify-between space-y-4 shadow-[0_20px_50px_rgba(0,0,0,0.35)] hover:border-[#8BB2AF]/45 transition-colors" tabindex="0" aria-label="Review by ${dName}">
+                  <div class="flex items-center justify-between gap-2">
+                    <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#FAF9F6]/10 border border-[#FAF9F6]/15 text-[10px] uppercase tracking-wider text-[#8BB2AF] font-medium">
+                      <i data-lucide="quote" class="w-3 h-3 text-[#8BB2AF]"></i>
+                      <span>${rName}</span>
+                    </span>
+                    <span class="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-[#FAF9F6]/10 text-[10px] text-[#FAF9F6]/90 font-medium tabular-nums">
+                      <i data-lucide="star" class="w-3 h-3 text-[#8BB2AF] fill-current"></i>
+                      <span>${starVal}</span>
+                    </span>
                   </div>
-                  ${isVerified ? `
-                    <div class="w-6 h-6 rounded-full bg-[#8BB2AF]/20 text-[#8BB2AF] flex items-center justify-center shrink-0" title="Verified journey completion">
-                      <i data-lucide="check" class="w-3.5 h-3.5 text-[#8BB2AF]"></i>
+                  <p class="text-sm text-[#FAF9F6]/90 leading-relaxed italic">“${bText}”</p>
+                  <div class="pt-3 border-t border-[#FAF9F6]/15 flex items-center justify-between gap-2">
+                    <div>
+                      <div class="text-xs font-semibold text-[#FAF9F6]">${dName}</div>
+                      <div class="text-[11px] text-[#8BB2AF]">${loc}${isVerified ? ' · Verified' : ''}</div>
                     </div>
-                  ` : ''}
-                </div>
-              </article>`;
-            }).join('')}
+                    ${isVerified ? `
+                      <div class="w-6 h-6 rounded-full bg-[#8BB2AF]/20 text-[#8BB2AF] flex items-center justify-center shrink-0" title="Verified journey completion">
+                        <i data-lucide="check" class="w-3.5 h-3.5 text-[#8BB2AF]"></i>
+                      </div>
+                    ` : ''}
+                  </div>
+                </article>`;
+              };
+
+              const colCount = 3;
+              const buckets = [[], [], []];
+              if (featuredReviews.length >= colCount) {
+                featuredReviews.forEach((rev, idx) => buckets[idx % colCount].push(rev));
+                // Rotate so every column with few items still has rich variety
+                buckets.forEach((b, idx) => {
+                  let step = 1;
+                  while (b.length < 3) {
+                    b.push(featuredReviews[(idx + step) % featuredReviews.length]);
+                    step++;
+                  }
+                });
+              } else {
+                for (let c = 0; c < colCount; c++) {
+                  for (let i = 0; i < 3; i++) {
+                    buckets[c].push(featuredReviews[(c + i) % featuredReviews.length]);
+                  }
+                }
+              }
+
+              const animClasses = ['wall-up', 'wall-down', 'wall-up-slow'];
+              const colVisibility = ['', '', 'hidden lg:block'];
+
+              return buckets
+                .map((colReviews, colIdx) => {
+                  const halfHtml = `<div class="flex flex-col gap-5 pb-5">${colReviews.map(renderReviewCard).join('')}</div>`;
+                  return `
+                  <div class="testimonial-wall-column relative h-full overflow-hidden ${colVisibility[colIdx]}">
+                    <div class="testimonial-wall-track ${animClasses[colIdx]}">
+                      ${halfHtml}
+                      ${halfHtml}
+                    </div>
+                  </div>`;
+                })
+                .join('');
+            })()}
           </div>
         </div>
 
