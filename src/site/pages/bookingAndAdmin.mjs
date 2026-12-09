@@ -132,7 +132,27 @@ ${renderHeader({ isHome: false })}
               </div>
               <div>
                 <label for="bk-country" class="block text-[length:var(--fs-small)] font-medium mb-1.5">Country</label>
-                <input id="bk-country" name="country" type="text" required class="input-field" autocomplete="country-name" />
+                <select id="bk-country" name="country" required class="input-field" autocomplete="country-name">
+                  <option value="Nigeria" selected>Nigeria</option>
+                  <option value="United Kingdom">United Kingdom</option>
+                  <option value="United States">United States</option>
+                  <option value="Canada">Canada</option>
+                  <option value="Ghana">Ghana</option>
+                  <option value="South Africa">South Africa</option>
+                  <option value="Germany">Germany</option>
+                  <option value="France">France</option>
+                  <option value="Ireland">Ireland</option>
+                  <option value="Netherlands">Netherlands</option>
+                  <option value="United Arab Emirates">United Arab Emirates</option>
+                  <option value="India">India</option>
+                  <option value="Singapore">Singapore</option>
+                  <option value="Australia">Australia</option>
+                  <option value="Other">Other country (specify)</option>
+                </select>
+                <div id="bk-country-other-wrap" class="hidden mt-2">
+                  <label for="bk-country-other" class="sr-only">Specify your country</label>
+                  <input id="bk-country-other" name="country_other" type="text" class="input-field" placeholder="Enter your country name" autocomplete="country-name" />
+                </div>
               </div>
             </div>
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">

@@ -297,6 +297,20 @@ if (app) {
   });
 
   const detailsForm = document.getElementById('booking-details-form');
+  const countrySelect = document.getElementById('bk-country');
+  const countryOtherWrap = document.getElementById('bk-country-other-wrap');
+  const countryOtherInput = document.getElementById('bk-country-other');
+
+  countrySelect?.addEventListener('change', () => {
+    const isOther = countrySelect.value === 'Other';
+    if (countryOtherWrap) countryOtherWrap.classList.toggle('hidden', !isOther);
+    if (countryOtherInput) {
+      countryOtherInput.required = isOther;
+      if (isOther) countryOtherInput.focus();
+      else countryOtherInput.value = '';
+    }
+  });
+
   detailsForm?.addEventListener('submit', (e) => {
     e.preventDefault();
     const errEl = document.getElementById('bk-error');
@@ -318,11 +332,15 @@ if (app) {
     }
 
     const fd = new FormData(detailsForm);
+    const rawCountry = String(fd.get('country') || '').trim();
+    const otherCountry = String(fd.get('country_other') || '').trim();
+    const resolvedCountry = rawCountry === 'Other' && otherCountry ? otherCountry : rawCountry;
+
     state.details = {
       name: String(fd.get('name') || '').trim(),
       email: String(fd.get('email') || '').trim(),
       phone: String(fd.get('phone') || '').trim(),
-      country: String(fd.get('country') || '').trim(),
+      country: resolvedCountry,
       audience: String(fd.get('audience') || 'Intended Parent'),
       channel: String(fd.get('channel') || 'Google Meet'),
       note: String(fd.get('note') || '').trim(),
