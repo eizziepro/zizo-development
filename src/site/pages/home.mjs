@@ -47,19 +47,28 @@ function isConfirmedStat(val) {
 }
 
 export function renderHomePage({ settings = {}, homeFaqs = [], reviews = [], posts = [], services = [], siteUrl = '' }) {
+  const googleRatingRaw = String(settings.google_rating || '').trim();
+  const googleCountRaw = String(settings.google_review_count || '').trim();
+  const googleUrlRaw = String(settings.google_reviews_url || '').trim();
+  const hasGoogleReview = isConfirmedStat(googleRatingRaw);
+
   const stats = [
     { value: settings.stats_experience || '12+ years', label: 'Reproductive and women’s health experience' },
     { value: settings.stats_families_helped, label: 'Families supported across borders' },
     { value: settings.stats_regions || '5 regions', label: 'Nigeria, Europe, Asia, Canada and the United States' },
-    { value: settings.stats_support_24_7, label: 'Dedicated case-manager support' },
+    {
+      value: isConfirmedStat(settings.stats_support_24_7) ? settings.stats_support_24_7 : '100% Private',
+      label: 'Anonymous matching & dedicated coordinator care',
+    },
   ].filter((s) => isConfirmedStat(s.value));
 
+  const totalTrustCols = stats.length + (hasGoogleReview ? 1 : 0);
   const gridColsClass =
-    stats.length === 4
+    totalTrustCols >= 4
       ? 'md:grid-cols-4'
-      : stats.length === 3
+      : totalTrustCols === 3
         ? 'md:grid-cols-3'
-        : stats.length === 2
+        : totalTrustCols === 2
           ? 'md:grid-cols-2'
           : 'md:grid-cols-1';
 
@@ -283,11 +292,37 @@ ${header}
         ${stats
           .map(
             (s) => `<div class="py-8 md:px-6 first:md:pl-0 last:md:pr-0 reveal">
-          <p class="font-display text-[length:var(--fs-h2)] font-medium text-[#17191A] tabular-nums leading-tight mb-1">${escapeHtml(s.value)}</p>
+          <p class="font-display text-[clamp(1.65rem,2.4vw,2.25rem)] font-medium text-[#17191A] tabular-nums leading-tight mb-1.5 whitespace-nowrap">${escapeHtml(s.value)}</p>
           <p class="text-[length:var(--fs-small)] text-[#5D5E5F]">${escapeHtml(s.label)}</p>
         </div>`
           )
           .join('')}
+        ${
+          hasGoogleReview
+            ? (() => {
+                const starsSvg = Array.from({ length: 5 })
+                  .map(
+                    () =>
+                      `<svg class="w-4 h-4 text-[#E5A93B] fill-current shrink-0" viewBox="0 0 24 24" aria-hidden="true"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>`
+                  )
+                  .join('');
+                const googleIcon = `<svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true"><path fill="#4285F4" d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z"/><path fill="#34A853" d="M12 24c3.3 0 6.08-1.09 8.1-2.96l-3.88-3.05c-1.1.74-2.51 1.18-4.22 1.18-3.24 0-5.99-2.19-6.97-5.13H1.03v3.14C3.06 21.2 7.22 24 12 24Z"/><path fill="#FBBC05" d="M5.03 14.04A7.18 7.18 0 0 1 4.65 12c0-.71.13-1.4.38-2.04V6.82H1.03A11.98 11.98 0 0 0 0 12c0 1.94.46 3.77 1.03 5.18l4-3.14Z"/><path fill="#EA4335" d="M12 4.75c1.8 0 3.41.62 4.68 1.84l3.51-3.51C18.07 1.19 15.3 0 12 0 7.22 0 3.06 2.8 1.03 6.82l4 3.14C6.01 7.02 8.76 4.75 12 4.75Z"/></svg>`;
+                const countLabel = googleCountRaw || 'Verified Google Reviews';
+                const inner = `
+                  <div class="flex items-center gap-2.5 mb-1.5">
+                    <span class="font-display text-[clamp(1.65rem,2.4vw,2.25rem)] font-medium text-[#17191A] tabular-nums leading-tight">${escapeHtml(googleRatingRaw)}</span>
+                    <span class="inline-flex items-center gap-0.5" aria-label="${escapeHtml(googleRatingRaw)} out of 5 stars">${starsSvg}</span>
+                    ${googleIcon}
+                  </div>
+                  <p class="text-[length:var(--fs-small)] text-[#5D5E5F]">
+                    <span class="font-medium text-[#17191A]">${escapeHtml(countLabel)}</span>${googleUrlRaw ? ' · <span class="text-[#17645F] underline underline-offset-4 group-hover:text-[#12504C]">View on Google &rarr;</span>' : ''}
+                  </p>`;
+                return googleUrlRaw
+                  ? `<a href="${escapeHtml(googleUrlRaw)}" target="_blank" rel="noopener noreferrer" class="group block py-8 md:px-6 last:md:pr-0 reveal hover:bg-[#F2F4F0]/50 transition-colors">${inner}</a>`
+                  : `<div class="py-8 md:px-6 last:md:pr-0 reveal">${inner}</div>`;
+              })()
+            : ''
+        }
       </div>
     </div>
     <div class="border-t border-[#E1E0DD]">

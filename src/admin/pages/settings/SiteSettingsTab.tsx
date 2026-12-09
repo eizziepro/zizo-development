@@ -1,10 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import { useNotifications } from '../../context/NotificationContext';
 import { useAuditLog } from '../../hooks/useAuditLog';
+import { adminFetch } from '../../lib/api';
 import { Input } from '../../components/untitledui/Input';
 import { Toggle } from '../../components/untitledui/Toggle';
 import { Button } from '../../components/untitledui/Button';
-import { Globe01, CheckCircle } from '@untitledui/icons';
+import { Globe01, CheckCircle, Star01 } from '@untitledui/icons';
 
 export const SiteSettingsTab: React.FC = () => {
   const { toast } = useNotifications();
@@ -18,6 +19,9 @@ export const SiteSettingsTab: React.FC = () => {
   const [whatsappNumber, setWhatsappNumber] = useState('2349024944961');
   const [address, setAddress] = useState('Bode Thomas St, Surulere, Lagos');
   const [businessHours, setBusinessHours] = useState('Monday - Friday, 09:00 - 17:00 (WAT)');
+  const [googleRating, setGoogleRating] = useState('');
+  const [googleReviewCount, setGoogleReviewCount] = useState('');
+  const [googleReviewsUrl, setGoogleReviewsUrl] = useState('');
 
   // Toggles
   const [reviewsRequireModeration, setReviewsRequireModeration] = useState(true);
@@ -27,8 +31,7 @@ export const SiteSettingsTab: React.FC = () => {
   const [isSaving, setIsSaving] = useState(false);
 
   useEffect(() => {
-    fetch('/api/admin/settings')
-      .then((r) => r.json())
+    adminFetch<{ settings?: Record<string, any> }>('/api/admin/settings')
       .then((data) => {
         if (data?.settings) {
           const s = data.settings;
@@ -39,6 +42,9 @@ export const SiteSettingsTab: React.FC = () => {
           if (s.whatsapp_number) setWhatsappNumber(s.whatsapp_number);
           if (s.contact_address) setAddress(s.contact_address);
           if (s.business_hours) setBusinessHours(s.business_hours);
+          if (s.google_rating !== undefined) setGoogleRating(String(s.google_rating || ''));
+          if (s.google_review_count !== undefined) setGoogleReviewCount(String(s.google_review_count || ''));
+          if (s.google_reviews_url !== undefined) setGoogleReviewsUrl(String(s.google_reviews_url || ''));
           if (typeof s.auto_confirm_bookings === 'boolean') setBookingsAutoConfirm(s.auto_confirm_bookings);
         }
       })
@@ -57,12 +63,14 @@ export const SiteSettingsTab: React.FC = () => {
         whatsapp_number: whatsappNumber,
         contact_address: address,
         business_hours: businessHours,
+        google_rating: googleRating.trim(),
+        google_review_count: googleReviewCount.trim(),
+        google_reviews_url: googleReviewsUrl.trim(),
         auto_confirm_bookings: bookingsAutoConfirm,
       };
 
-      await fetch('/api/admin/settings', {
+      await adminFetch('/api/admin/settings', {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(updates),
       });
 
@@ -157,7 +165,47 @@ export const SiteSettingsTab: React.FC = () => {
           </div>
         </div>
 
-        {/* Card 2: Operational Controls & Automation */}
+        {/* Card 2: Google Reviews Strip */}
+        <div className="bg-white border border-[#E1E0DD] rounded-[10px] p-6 sm:p-8 space-y-6 shadow-xs">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-full bg-[#FEF6E6] text-[#D99B26] flex items-center justify-center shrink-0">
+              <Star01 className="w-5 h-5" />
+            </div>
+            <div>
+              <h3 className="text-base font-semibold text-[#17191A]">Google Reviews Showcase (Top Strip)</h3>
+              <p className="text-xs text-[#5D5E5F]">
+                Displayed directly below the homepage Hero alongside experience and region metrics. Leave rating blank to hide it.
+              </p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-6">
+            <Input
+              label="Google Star Rating"
+              value={googleRating}
+              onChange={(e) => setGoogleRating(e.target.value)}
+              placeholder="4.9"
+              helperText="e.g. 4.9 (leave blank to hide)"
+            />
+            <Input
+              label="Google Review Count Label"
+              value={googleReviewCount}
+              onChange={(e) => setGoogleReviewCount(e.target.value)}
+              placeholder="48 Google reviews"
+              helperText="Shown beside the star rating."
+            />
+            <Input
+              label="Google Maps / Business Review URL"
+              type="url"
+              value={googleReviewsUrl}
+              onChange={(e) => setGoogleReviewsUrl(e.target.value)}
+              placeholder="https://g.page/r/..."
+              helperText="Paste your live Google Maps review link before launch."
+            />
+          </div>
+        </div>
+
+        {/* Card 3: Operational Controls & Automation */}
         <div className="bg-white border border-[#E1E0DD] rounded-[10px] p-6 sm:p-8 space-y-6 shadow-xs">
           <div>
             <h3 className="text-base font-semibold text-[#17191A]">Operational Controls &amp; Intake Policies</h3>
